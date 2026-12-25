@@ -1,4 +1,5 @@
-import { Database, Save, Shield } from "lucide-react";
+import { motion } from "framer-motion";
+import { Database, Keyboard, Save, Shield } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import type { AppSettings } from "../types";
@@ -11,6 +12,30 @@ interface SettingsViewProps {
 
 const HOTKEY_PRESETS = ["Alt+V", "Ctrl+Shift+V", "Alt+Q"];
 const DRAWER_HOTKEY_PRESETS = ["Alt+D", "Alt+F", "Ctrl+Shift+D"];
+
+function SpringSwitch({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onChange(!checked)}
+      className={`w-10 h-6 rounded-full p-0.5 transition-colors duration-200 cursor-pointer flex items-center ${
+        checked ? "bg-[#10B981] justify-end" : "bg-[#D9DDE4] justify-start"
+      }`}
+    >
+      <motion.span
+        layout
+        transition={{ type: "spring", stiffness: 520, damping: 32 }}
+        className="w-5 h-5 rounded-full bg-white shadow-xs block"
+      />
+    </button>
+  );
+}
 
 export function SettingsView({
   settings,
@@ -46,35 +71,40 @@ export function SettingsView({
   return (
     <form
       onSubmit={handleSave}
-      className="h-full overflow-y-auto p-5 max-w-2xl mx-auto space-y-4 animate-fade-in"
+      className="h-full overflow-y-auto px-3 pb-3 pt-1 space-y-3"
     >
-      {/* 通用与快捷键 */}
-      <section className="glass-panel rounded-2xl p-4 space-y-3.5">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-emerald-300">
-          常规与全局快捷键
-        </h3>
-
-        <label className="flex items-center justify-between cursor-pointer">
-          <div>
-            <div className="text-xs font-medium text-slate-100">Windows 开机自启</div>
-            <div className="text-[11px] text-slate-400">登录系统后自动在托盘后台启动 Mint</div>
+      {/* 1. 常规与全局快捷键（单栏分组卡片） */}
+      <section className="bento-card rounded-2xl p-4 space-y-3.5">
+        <div className="flex items-center gap-2">
+          <div className="w-7 h-7 rounded-lg bg-[var(--mint-soft)] text-[var(--mint-ink)] flex items-center justify-center">
+            <Keyboard className="w-4 h-4" />
           </div>
-          <input
-            type="checkbox"
-            checked={form.autostart}
-            onChange={(e) => setForm({ ...form, autostart: e.target.checked })}
-            className="w-4 h-4 accent-emerald-400 cursor-pointer"
-          />
-        </label>
+          <h3 className="text-[13px] font-semibold text-[var(--ink-primary)]">常规与全局快捷键</h3>
+        </div>
 
-        <div className="grid grid-cols-2 gap-3 pt-1">
+        <div className="flex items-center justify-between py-0.5">
           <div>
-            <label className="block text-xs text-slate-300 mb-1">呼出主窗口快捷键</label>
+            <div className="text-xs font-medium text-[var(--ink-primary)]">Windows 开机自启</div>
+            <div className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+              登录系统后自动在托盘静默运行 MintLilac
+            </div>
+          </div>
+          <SpringSwitch
+            checked={form.autostart}
+            onChange={(next) => setForm({ ...form, autostart: next })}
+          />
+        </div>
+
+        <div className="space-y-3 pt-2.5 border-t border-[var(--border-subtle)]">
+          <div>
+            <label className="block text-[11.5px] font-medium text-[var(--ink-secondary)] mb-1">
+              呼出剪贴板主窗口
+            </label>
             <input
               value={form.hotkey_clipboard}
               onChange={(e) => setForm({ ...form, hotkey_clipboard: e.target.value })}
               placeholder="Alt+V"
-              className="w-full px-3 py-2 rounded-xl bg-white/[0.05] border border-white/10 text-xs text-slate-100 focus:outline-none focus:border-emerald-300/50"
+              className="w-full px-3 py-1.5 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-primary)] focus:outline-none focus:border-[#C4B5FD] transition"
             />
             <div className="flex items-center gap-1.5 mt-1.5">
               {HOTKEY_PRESETS.map((sc) => (
@@ -82,7 +112,11 @@ export function SettingsView({
                   key={sc}
                   type="button"
                   onClick={() => setForm({ ...form, hotkey_clipboard: sc })}
-                  className="px-2 py-0.5 rounded-md text-[10px] bg-white/[0.05] hover:bg-white/10 text-slate-300 cursor-pointer"
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-medium transition cursor-pointer ${
+                    form.hotkey_clipboard === sc
+                      ? "bg-[var(--lilac-filter-bg)] text-[var(--lilac-filter-ink)] font-semibold"
+                      : "bg-[var(--surface-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                  }`}
                 >
                   {sc}
                 </button>
@@ -91,24 +125,26 @@ export function SettingsView({
           </div>
 
           <div>
-            <label className="block text-xs text-slate-300 mb-1">纯文本无格式粘贴快捷键</label>
+            <label className="block text-[11.5px] font-medium text-[var(--ink-secondary)] mb-1">
+              纯文本无格式粘贴
+            </label>
             <input
               value={form.hotkey_plain_paste}
               onChange={(e) => setForm({ ...form, hotkey_plain_paste: e.target.value })}
               placeholder="Alt+Shift+V"
-              className="w-full px-3 py-2 rounded-xl bg-white/[0.05] border border-white/10 text-xs text-slate-100 focus:outline-none focus:border-emerald-300/50"
+              className="w-full px-3 py-1.5 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-primary)] focus:outline-none focus:border-[#C4B5FD] transition"
             />
           </div>
 
-          <div className="col-span-2">
-            <label className="block text-xs text-slate-300 mb-1">
-              一键呼出 / 关闭悬浮文件抽屉快捷键
+          <div>
+            <label className="block text-[11.5px] font-medium text-[var(--ink-secondary)] mb-1">
+              一键呼出 / 收起悬浮文件抽屉
             </label>
             <input
               value={form.hotkey_shelf_drawer}
               onChange={(e) => setForm({ ...form, hotkey_shelf_drawer: e.target.value })}
               placeholder="Alt+D"
-              className="w-full px-3 py-2 rounded-xl bg-white/[0.05] border border-white/10 text-xs text-slate-100 focus:outline-none focus:border-emerald-300/50"
+              className="w-full px-3 py-1.5 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-primary)] focus:outline-none focus:border-[#C4B5FD] transition"
             />
             <div className="flex items-center gap-1.5 mt-1.5">
               {DRAWER_HOTKEY_PRESETS.map((sc) => (
@@ -116,7 +152,11 @@ export function SettingsView({
                   key={sc}
                   type="button"
                   onClick={() => setForm({ ...form, hotkey_shelf_drawer: sc })}
-                  className="px-2 py-0.5 rounded-md text-[10px] bg-white/[0.05] hover:bg-white/10 text-slate-300 cursor-pointer"
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-medium transition cursor-pointer ${
+                    form.hotkey_shelf_drawer === sc
+                      ? "bg-[var(--lilac-filter-bg)] text-[var(--lilac-filter-ink)] font-semibold"
+                      : "bg-[var(--surface-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                  }`}
                 >
                   {sc}
                 </button>
@@ -126,16 +166,20 @@ export function SettingsView({
         </div>
       </section>
 
-      {/* 剪贴板与网络代理 */}
-      <section className="glass-panel rounded-2xl p-4 space-y-3.5">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-violet-300 flex items-center gap-1.5">
-          <Shield className="w-3.5 h-3.5" />
-          剪贴板策略与网络代理
-        </h3>
+      {/* 2. 剪贴板策略与网络代理 */}
+      <section className="bento-card rounded-2xl p-4 space-y-3.5">
+        <div className="flex items-center gap-2">
+          <div className="w-7 h-7 rounded-lg bg-[var(--lilac-soft)] text-[var(--lilac-meta)] flex items-center justify-center">
+            <Shield className="w-4 h-4" />
+          </div>
+          <h3 className="text-[13px] font-semibold text-[var(--ink-primary)]">隐私保护与网络代理</h3>
+        </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-3">
           <div>
-            <label className="block text-xs text-slate-300 mb-1">非置顶最大保留条数</label>
+            <label className="block text-[11.5px] font-medium text-[var(--ink-secondary)] mb-1">
+              非置顶最大保留条数
+            </label>
             <input
               type="number"
               min={50}
@@ -145,54 +189,53 @@ export function SettingsView({
               onChange={(e) =>
                 setForm({ ...form, clipboard_max_items: Number(e.target.value) || 500 })
               }
-              className="w-full px-3 py-2 rounded-xl bg-white/[0.05] border border-white/10 text-xs text-slate-100 focus:outline-none focus:border-emerald-300/50"
+              className="w-full px-3 py-1.5 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-primary)] focus:outline-none focus:border-[#C4B5FD] transition"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-slate-300 mb-1">
-              本地代理地址（同步机场订阅用，可选）
+            <label className="block text-[11.5px] font-medium text-[var(--ink-secondary)] mb-1">
+              本地代理地址（刷新机场流量用，可选）
             </label>
             <input
               value={form.proxy_url}
               onChange={(e) => setForm({ ...form, proxy_url: e.target.value })}
               placeholder="http://127.0.0.1:7890"
-              className="w-full px-3 py-2 rounded-xl bg-white/[0.05] border border-white/10 text-xs text-slate-100 focus:outline-none focus:border-emerald-300/50"
+              className="w-full px-3 py-1.5 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-primary)] focus:outline-none focus:border-[#C4B5FD] transition"
             />
           </div>
         </div>
 
-        <label className="flex items-center justify-between cursor-pointer pt-1">
-          <div>
-            <div className="text-xs font-medium text-slate-100">敏感凭证自动打码</div>
-            <div className="text-[11px] text-slate-400">
-              识别 sk- / AIza / ghp_ 等密钥时在列表中打码，点击眼睛图标才可见明文
+        <div className="flex items-center justify-between pt-2.5 border-t border-[var(--border-subtle)]">
+          <div className="pr-3">
+            <div className="text-xs font-medium text-[var(--ink-primary)]">敏感密钥防窥保护</div>
+            <div className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+              自动遮罩 sk- / AIza / ghp_ 等凭证
             </div>
           </div>
-          <input
-            type="checkbox"
+          <SpringSwitch
             checked={form.mask_sensitive}
-            onChange={(e) => setForm({ ...form, mask_sensitive: e.target.checked })}
-            className="w-4 h-4 accent-emerald-400 cursor-pointer"
+            onChange={(next) => setForm({ ...form, mask_sensitive: next })}
           />
-        </label>
+        </div>
       </section>
 
-      {/* 底部数据库路径与保存按钮 */}
-      <div className="flex items-center justify-between pt-1">
-        <div className="flex items-center gap-1.5 text-[11px] text-slate-500 truncate max-w-[65%]">
-          <Database className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">本地数据库：{dbPath || "data/mint.db"}</span>
+      {/* 底部保存栏 */}
+      <div className="flex items-center justify-between gap-2 pt-0.5 pb-1">
+        <div className="flex items-center gap-1.5 text-[10.5px] text-[var(--ink-muted)] truncate min-w-0">
+          <Database className="w-3.5 h-3.5 shrink-0 text-[var(--lilac-meta)]" />
+          <span className="truncate">{dbPath || "data/mintlilac.db"}</span>
         </div>
 
-        <button
+        <motion.button
+          whileTap={{ scale: 0.97 }}
           type="submit"
           disabled={saving}
-          className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl text-xs mint-lilac-btn cursor-pointer disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs misa-btn cursor-pointer disabled:opacity-50 shrink-0"
         >
           <Save className="w-3.5 h-3.5" />
           <span>{saving ? "保存中…" : "保存配置"}</span>
-        </button>
+        </motion.button>
       </div>
     </form>
   );

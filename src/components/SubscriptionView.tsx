@@ -1,16 +1,15 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { AnimatePresence, motion } from "framer-motion";
 import {
-  AlertTriangle,
   Check,
   Edit3,
   FolderCog,
-  Gauge,
   Globe2,
   Link2,
-  Radar,
   RefreshCw,
   Save,
   ShoppingBag,
+  Sparkles,
   Trash2,
   X,
   Zap,
@@ -37,20 +36,24 @@ function getExpiryBadge(expireDate: string) {
   if (daysLeft === null) {
     return {
       daysLeft: null,
-      color: "#94A3B8",
-      bg: "rgba(148, 163, 184, 0.14)",
-      label: "未返回到期日",
+      color: "#64748B",
+      bg: "rgba(148, 163, 184, 0.16)",
+      bar: "linear-gradient(90deg, #5FDAC2, #A892FF)",
+      label: "长期 / 不限时",
+      heroTitle: "长期有效",
       isExpired: false,
       timePct: 100,
     };
   }
-  const timePct = Math.max(0, Math.min(100, Math.round((daysLeft / 30) * 100)));
+  const timePct = Math.max(4, Math.min(100, Math.round((daysLeft / 30) * 100)));
   if (daysLeft < 0) {
     return {
       daysLeft,
-      color: "#FB7185",
+      color: "#E11D48",
       bg: "rgba(251, 113, 133, 0.18)",
+      bar: "linear-gradient(90deg, #FB7185, #F43F5E)",
       label: `已过期 ${-daysLeft} 天`,
+      heroTitle: `逾期 ${-daysLeft} 天`,
       isExpired: true,
       timePct: 100,
     };
@@ -58,19 +61,23 @@ function getExpiryBadge(expireDate: string) {
   if (daysLeft === 0) {
     return {
       daysLeft,
-      color: "#FB7185",
+      color: "#E11D48",
       bg: "rgba(251, 113, 133, 0.18)",
+      bar: "linear-gradient(90deg, #FB7185, #F43F5E)",
       label: "今日到期",
+      heroTitle: "今天到期",
       isExpired: false,
-      timePct: 6,
+      timePct: 8,
     };
   }
   if (daysLeft <= 3) {
     return {
       daysLeft,
-      color: "#FB7185",
+      color: "#E11D48",
       bg: "rgba(251, 113, 133, 0.16)",
+      bar: "linear-gradient(90deg, #FB7185, #F43F5E)",
       label: `仅剩 ${daysLeft} 天`,
+      heroTitle: `${daysLeft} 天后`,
       isExpired: false,
       timePct,
     };
@@ -78,18 +85,22 @@ function getExpiryBadge(expireDate: string) {
   if (daysLeft <= 7) {
     return {
       daysLeft,
-      color: "#FBBF24",
-      bg: "rgba(251, 191, 36, 0.16)",
+      color: "#D97706",
+      bg: "rgba(251, 191, 36, 0.2)",
+      bar: "linear-gradient(90deg, #FBBF24, #F59E0B)",
       label: `剩余 ${daysLeft} 天`,
+      heroTitle: `${daysLeft} 天后`,
       isExpired: false,
       timePct,
     };
   }
   return {
     daysLeft,
-    color: "#6EE7B7",
-    bg: "rgba(110, 231, 183, 0.14)",
+    color: "#11947E",
+    bg: "rgba(110, 231, 198, 0.25)",
+    bar: "linear-gradient(90deg, #4FD1B8, #A48DFF)",
     label: `剩余 ${daysLeft} 天`,
+    heroTitle: `${daysLeft} 天后`,
     isExpired: false,
     timePct,
   };
@@ -108,17 +119,14 @@ export function SubscriptionView({
   const [syncingAllLive, setSyncingAllLive] = useState(false);
   const [syncingIds, setSyncingIds] = useState<Set<number>>(new Set());
 
-  // 扫描候选弹窗状态（让用户自己挑选要导入哪些机场）
   const [pickerOpen, setPickerOpen] = useState(false);
   const [candidates, setCandidates] = useState<ScannedProxyCandidate[]>([]);
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
   const [candidateHomeUrls, setCandidateHomeUrls] = useState<Record<string, string>>({});
 
-  // 卡片内联编辑购买页链接
   const [editingUrlId, setEditingUrlId] = useState<number | null>(null);
   const [editingUrlValue, setEditingUrlValue] = useState("");
 
-  // 手动指定配置文件路径（填一次永久记住）
   const [pathPanelOpen, setPathPanelOpen] = useState(false);
   const [customPath, setCustomPath] = useState(settings.proxy_config_path || "");
 
@@ -144,11 +152,14 @@ export function SubscriptionView({
     void loadInitial();
   }, [loadInitial]);
 
-  const stats = useMemo(() => {
+  // 顶部主焦点信息（模仿记账视频顶部的「34 天后 · 周日」大字横幅 + 汇总）
+  const heroSummary = useMemo(() => {
     let totalRemainBytes = 0;
+    let totalCapBytes = 0;
     let urgentCount = 0;
     for (const s of items) {
       if (s.total_traffic > 0) {
+        totalCapBytes += s.total_traffic;
         totalRemainBytes += Math.max(0, s.total_traffic - s.used_traffic);
       }
       const d = getDaysLeft(s.expire_date);
@@ -156,10 +167,18 @@ export function SubscriptionView({
         urgentCount++;
       }
     }
+
+    const activeFirst =
+      items.find((i) => i.notes.includes("当前启用")) ?? items[0] ?? null;
+    const focalBadge = activeFirst ? getExpiryBadge(activeFirst.expire_date) : null;
+
     return {
       total: items.length,
       totalRemainBytes,
+      totalCapBytes,
       urgentCount,
+      focalItem: activeFirst,
+      focalBadge,
     };
   }, [items]);
 
@@ -172,7 +191,7 @@ export function SubscriptionView({
       const res = await api.scanLocalProxies();
       setDetectedFiles(res.detected_files);
       if (res.detected_files.length === 0) {
-        onToast("未自动扫描到 Clash / Mihomo / v2rayN 配置，请点「配置文件」手动指定路径");
+        onToast("未自动扫描到 Clash / Mihomo / v2rayN 配置，请点「配置文件」手动指定");
         setPathPanelOpen(true);
         return;
       }
@@ -181,14 +200,12 @@ export function SubscriptionView({
         return;
       }
 
-      // 默认仅勾选未过期的有效机场（过滤掉多年前已过期的旧缓存）
       const defaultChecked = new Set<string>();
       const homeUrlMap: Record<string, string> = {};
       res.candidates.forEach((c, idx) => {
         const key = candidateKey(c, idx);
         homeUrlMap[key] = c.home_url || "";
-        const badge = getExpiryBadge(c.expire_date);
-        if (!badge.isExpired) {
+        if (!getExpiryBadge(c.expire_date).isExpired) {
           defaultChecked.add(key);
         }
       });
@@ -323,7 +340,7 @@ export function SubscriptionView({
     } else {
       setEditingUrlId(item.id);
       setEditingUrlValue("");
-      onToast("该机场尚未设置购买/官网链接，请在此粘贴一次即可永久直达");
+      onToast("尚未绑定购买页网址，粘贴保存一次即可永久直达");
     }
   };
 
@@ -339,135 +356,133 @@ export function SubscriptionView({
   };
 
   return (
-    <div className="flex flex-col h-full p-4 gap-3.5 animate-fade-in overflow-hidden">
-      {/* 顶部汇总统计 */}
-      <div className="grid grid-cols-3 gap-3 shrink-0">
-        <div className="glass-panel rounded-xl px-4 py-3 flex items-center justify-between">
-          <div>
-            <div className="text-[11px] text-slate-400">正在监控机场</div>
-            <div className="text-xl font-bold text-slate-100 mt-0.5">{stats.total} 个</div>
-          </div>
-          <Radar className="w-7 h-7 text-emerald-300/75" />
-        </div>
-
-        <div className="glass-panel rounded-xl px-4 py-3 flex items-center justify-between">
-          <div>
-            <div className="text-[11px] text-slate-400">可用剩余总流量</div>
-            <div className="text-xl font-bold text-violet-200 mt-0.5">
-              {formatBytes(stats.totalRemainBytes)}
+    <div className="relative flex flex-col h-full px-3 pb-3 pt-1 gap-2.5 overflow-hidden">
+      {/* 顶部纵向仪表盘摘要卡片（适配 460px 窄窗，无横向溢出） */}
+      <div className="bento-card rounded-2xl p-3.5 space-y-3 shrink-0">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xl font-bold tracking-tight text-[var(--ink-primary)] num-display leading-none">
+                {heroSummary.focalBadge ? heroSummary.focalBadge.heroTitle : "代理监控"}
+              </span>
+              {heroSummary.focalItem && (
+                <span className="px-2 py-0.5 rounded-full bg-[var(--lilac-soft)] text-[var(--lilac-ink)] text-[10.5px] font-semibold truncate max-w-[160px]">
+                  {heroSummary.focalItem.name}
+                </span>
+              )}
             </div>
-          </div>
-          <Gauge className="w-7 h-7 text-violet-300/75" />
-        </div>
-
-        <div className="glass-panel rounded-xl px-4 py-3 flex items-center justify-between">
-          <div>
-            <div className="text-[11px] text-slate-400">临期 / 过期预警</div>
-            <div
-              className={`text-xl font-bold mt-0.5 ${
-                stats.urgentCount > 0 ? "text-rose-400" : "text-emerald-300"
-              }`}
-            >
-              {stats.urgentCount} 项
-            </div>
-          </div>
-          <AlertTriangle
-            className={`w-7 h-7 ${
-              stats.urgentCount > 0 ? "text-rose-400" : "text-emerald-300/50"
-            }`}
-          />
-        </div>
-      </div>
-
-      {/* 顶部主操作条 */}
-      <div className="flex items-center justify-between gap-2 flex-wrap shrink-0">
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => void handleOpenLocalScanner()}
-            disabled={scanningLocal}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs mint-lilac-btn cursor-pointer disabled:opacity-50 shadow-sm shadow-emerald-400/20"
-          >
-            <Zap className={`w-3.5 h-3.5 ${scanningLocal ? "animate-pulse" : ""}`} />
-            <span>{scanningLocal ? "正在扫描本机配置…" : "一键同步本地代理"}</span>
-          </button>
-
-          <button
-            onClick={() => void handleRefreshAllLive()}
-            disabled={syncingAllLive || items.length === 0}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-slate-200 cursor-pointer disabled:opacity-40"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${syncingAllLive ? "animate-spin" : ""}`} />
-            <span>刷新全部流量</span>
-          </button>
-        </div>
-
-        <button
-          onClick={() => setPathPanelOpen((v) => !v)}
-          className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs border transition cursor-pointer ${
-            pathPanelOpen
-              ? "bg-violet-500/20 border-violet-300/45 text-violet-200"
-              : "bg-white/[0.04] border-white/[0.08] text-slate-300 hover:bg-white/[0.08]"
-          }`}
-        >
-          <FolderCog className="w-3.5 h-3.5" />
-          <span>
-            配置文件{detectedFiles.length > 0 ? ` (已发现 ${detectedFiles.length})` : ""}
-          </span>
-        </button>
-      </div>
-
-      {/* 折叠式本机配置路径面板 */}
-      {pathPanelOpen && (
-        <div className="glass-panel rounded-xl p-3 space-y-2.5 shrink-0 animate-fade-in">
-          <div className="text-[11px] text-slate-400">
-            支持 Clash Verge Rev / Mihomo Party / Clash for Windows / v2rayN 自动扫描
-          </div>
-
-          {detectedFiles.length > 0 && (
-            <div className="space-y-1">
-              {detectedFiles.map((f, idx) => (
-                <div
-                  key={idx}
-                  className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-black/25 border border-white/[0.06] text-[11px]"
-                >
-                  <span className="px-1.5 py-0.5 rounded bg-emerald-400/15 text-emerald-300 font-medium shrink-0">
-                    {f.client}
-                  </span>
-                  <span className="font-mono text-slate-300 truncate">{f.path}</span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div className="flex items-center gap-2">
-            <input
-              value={customPath}
-              onChange={(e) => setCustomPath(e.target.value)}
-              placeholder="可选：手动指定 profiles.yaml / guiNConfig.json / guiNDB.db 完整路径（填一次永久记住）"
-              className="flex-1 px-3 py-1.5 rounded-lg bg-white/[0.05] border border-white/10 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-300/50"
-            />
-            <button
-              onClick={() => void handleSaveCustomPath()}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs mint-lilac-btn cursor-pointer"
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>保存并扫描</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* 机场监控卡片网格 */}
-      <div className="flex-1 overflow-y-auto pr-1">
-        {items.length === 0 ? (
-          <div className="h-full glass-panel rounded-2xl flex flex-col items-center justify-center gap-3 text-slate-400 p-6 text-center">
-            <Globe2 className="w-10 h-10 text-emerald-300/45" />
-            <p className="text-xs max-w-md leading-relaxed">
-              点击左上角「一键同步本地代理」，扫描本机 Clash / Mihomo / v2rayN 配置并弹出清单，按到期时间自由勾选你想监控的机场。
+            <p className="text-[11px] text-[var(--ink-secondary)] mt-1.5 num-display">
+              {heroSummary.total === 0
+                ? "自动读取本机 Clash / Mihomo / v2rayN 订阅"
+                : `${heroSummary.total} 个节点 · 总余量 ${formatBytes(heroSummary.totalRemainBytes)}${
+                    heroSummary.urgentCount > 0 ? ` · ${heroSummary.urgentCount} 项预警` : ""
+                  }`}
             </p>
           </div>
+
+          <motion.button
+            whileTap={{ scale: 0.97 }}
+            onClick={() => setPathPanelOpen((v) => !v)}
+            title="查看或指定本地代理配置文件路径"
+            className={`w-7 h-7 rounded-lg flex items-center justify-center transition cursor-pointer shrink-0 ${
+              pathPanelOpen
+                ? "bg-[var(--lilac-soft)] text-[var(--lilac-ink)]"
+                : "icon-ghost-btn"
+            }`}
+          >
+            <FolderCog className="w-4 h-4" />
+          </motion.button>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <motion.button
+            whileTap={{ scale: 0.97 }}
+            onClick={() => void handleOpenLocalScanner()}
+            disabled={scanningLocal}
+            className="flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full text-xs misa-btn cursor-pointer disabled:opacity-50"
+          >
+            <Zap className={`w-3.5 h-3.5 ${scanningLocal ? "animate-pulse" : ""}`} />
+            <span>{scanningLocal ? "扫描中…" : "一键同步本地代理"}</span>
+          </motion.button>
+
+          <motion.button
+            whileTap={{ scale: 0.97 }}
+            onClick={() => void handleRefreshAllLive()}
+            disabled={syncingAllLive || items.length === 0}
+            className="flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium soft-pill-btn cursor-pointer disabled:opacity-45 shrink-0"
+            title="在线拉取全部订阅最新流量"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-[var(--lilac-meta)] ${syncingAllLive ? "animate-spin" : ""}`} />
+            <span>刷新</span>
+          </motion.button>
+        </div>
+      </div>
+
+      {/* 折叠式配置路径面板 */}
+      <AnimatePresence>
+        {pathPanelOpen && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            className="bento-card rounded-2xl p-3 space-y-2 shrink-0 overflow-hidden"
+          >
+            <div className="text-[10.5px] font-medium text-[var(--ink-secondary)]">
+              已发现 {detectedFiles.length} 个本机配置（Clash / Mihomo / v2rayN）
+            </div>
+
+            {detectedFiles.length > 0 && (
+              <div className="space-y-1 max-h-20 overflow-y-auto">
+                {detectedFiles.map((f, idx) => (
+                  <div
+                    key={idx}
+                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--surface-subtle)] text-[10.5px]"
+                  >
+                    <span className="px-1.5 py-0.5 rounded bg-[var(--lilac-soft)] text-[var(--lilac-ink)] font-medium shrink-0">
+                      {f.client}
+                    </span>
+                    <span className="code-mono text-[var(--ink-secondary)] truncate">{f.path}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex items-center gap-1.5">
+              <input
+                value={customPath}
+                onChange={(e) => setCustomPath(e.target.value)}
+                placeholder="手动指定配置文件路径…"
+                className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[11px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[#C4B5FD]"
+              />
+              <motion.button
+                whileTap={{ scale: 0.97 }}
+                onClick={() => void handleSaveCustomPath()}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] misa-btn cursor-pointer shrink-0"
+              >
+                <Save className="w-3 h-3" />
+                <span>保存</span>
+              </motion.button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* 单栏纵向紧凑订阅列表（杜绝横向滚动条） */}
+      <div className="flex-1 min-h-0 overflow-y-auto pr-0.5">
+        {items.length === 0 ? (
+          <div className="h-full rounded-2xl bento-card flex flex-col items-center justify-center gap-3 text-[var(--ink-muted)] p-6 text-center">
+            <div className="w-12 h-12 rounded-2xl bg-[var(--lilac-soft)] flex items-center justify-center">
+              <Globe2 className="w-6 h-6 text-[var(--lilac-meta)]" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-[13px] font-semibold text-[var(--ink-primary)]">还没有监控中的代理</p>
+              <p className="text-[11.5px] text-[var(--ink-secondary)] leading-relaxed">
+                点击上方「一键同步本地代理」，读取本机配置并按到期日自由勾选。
+              </p>
+            </div>
+          </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pb-2">
+          <div className="flex flex-col gap-2.5 pb-1">
             {items.map((item) => {
               const badge = getExpiryBadge(item.expire_date);
               const isCurrent = item.notes.includes("当前启用");
@@ -487,28 +502,32 @@ export function SubscriptionView({
               return (
                 <div
                   key={item.id}
-                  className={`glass-card rounded-2xl p-4 flex flex-col justify-between gap-3 ${
-                    isCurrent ? "border-emerald-300/35" : ""
-                  }`}
+                  className="bento-card rounded-2xl p-3.5 flex flex-col gap-2.5 overflow-hidden relative"
                 >
-                  {/* 顶部名称 + 状态胶囊 */}
+                  {isCurrent && (
+                    <span className="absolute left-0 top-3 bottom-3 w-[3px] rounded-full bg-[var(--mint-accent)]" />
+                  )}
+
+                  {/* 头部：名称 + 来源 + 到期胶囊 */}
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-emerald-400/15 text-emerald-300 flex items-center justify-center shrink-0">
-                        <Globe2 className="w-4.5 h-4.5" />
+                      <div
+                        className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                          isCurrent
+                            ? "bg-[var(--mint-soft)] text-[var(--mint-ink)]"
+                            : "bg-[var(--lilac-soft)] text-[var(--lilac-meta)]"
+                        }`}
+                      >
+                        <Globe2 className="w-4 h-4" />
                       </div>
                       <div className="min-w-0">
-                        <h4 className="text-sm font-semibold text-slate-100 truncate">
+                        <h4 className="text-[13px] font-semibold text-[var(--ink-primary)] truncate">
                           {item.name}
                         </h4>
-                        <div className="flex items-center gap-1.5 mt-0.5">
-                          {sourceLabel && (
-                            <span className="text-[10px] px-1.5 py-0.2 rounded bg-white/[0.06] text-slate-300">
-                              {sourceLabel}
-                            </span>
-                          )}
+                        <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-[var(--ink-muted)]">
+                          {sourceLabel && <span className="truncate">{sourceLabel}</span>}
                           {isCurrent && (
-                            <span className="text-[10px] px-1.5 py-0.2 rounded bg-emerald-400/20 text-emerald-300 font-medium">
+                            <span className="px-1.5 py-[1px] rounded-full bg-[var(--mint-soft)] text-[var(--mint-ink)] font-semibold shrink-0">
                               当前启用
                             </span>
                           )}
@@ -517,69 +536,50 @@ export function SubscriptionView({
                     </div>
 
                     <span
-                      className="px-2.5 py-1 rounded-full text-[11px] font-semibold shrink-0"
+                      className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold shrink-0 num-display"
                       style={{ color: badge.color, backgroundColor: badge.bg }}
                     >
                       {badge.label}
                     </span>
                   </div>
 
-                  {/* 到期倒计时条 */}
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px] text-slate-400">
-                      <span>到期日期：{item.expire_date || "未知 / 不限时"}</span>
-                      {badge.daysLeft !== null && (
-                        <span style={{ color: badge.color }}>
-                          {badge.daysLeft >= 0
-                            ? `${badge.daysLeft} 天后到期`
-                            : `已逾期 ${-badge.daysLeft} 天`}
+                  {/* 流量数字与进度条 */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <div className="flex items-baseline gap-1.5">
+                        <span className="text-lg font-bold text-[var(--ink-primary)] num-display">
+                          {hasTraffic ? formatBytes(remainTraffic) : "待刷新"}
                         </span>
-                      )}
-                    </div>
-                    <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
-                      <div
-                        className="h-full rounded-full transition-all duration-300"
-                        style={{
-                          width: `${Math.max(4, badge.timePct)}%`,
-                          backgroundColor: badge.color,
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* 剩余流量进度条 */}
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-slate-300 font-medium">
-                        {hasTraffic
-                          ? `剩余 ${formatBytes(remainTraffic)}`
-                          : "暂无流量数据（点击刷新流量获取）"}
+                        {hasTraffic && (
+                          <span className="text-[10.5px] text-[var(--lilac-meta)] font-medium num-display">
+                            余 {remainPct}%
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[10.5px] text-[var(--ink-muted)] num-display shrink-0">
+                        到期 {item.expire_date || "长期"}
                       </span>
-                      {hasTraffic && (
-                        <span className="text-slate-400">
-                          已用 {formatBytes(item.used_traffic)} / 共 {formatBytes(item.total_traffic)} ({remainPct}%)
-                        </span>
-                      )}
                     </div>
-                    <div className="h-2 rounded-full bg-white/[0.08] overflow-hidden">
+
+                    <div className="h-1.5 rounded-full bg-[var(--surface-subtle)] overflow-hidden">
                       <div
                         className="h-full rounded-full transition-all duration-300"
                         style={{
-                          width: hasTraffic ? `${Math.max(2, remainPct)}%` : "0%",
+                          width: hasTraffic ? `${Math.max(3, remainPct)}%` : "0%",
                           background:
                             remainPct <= 15
-                              ? "#FB7185"
+                              ? "#F43F5E"
                               : remainPct <= 35
-                                ? "#FBBF24"
-                                : "linear-gradient(90deg, #6EE7B7, #C4B5FD)",
+                                ? "#F59E0B"
+                                : "linear-gradient(90deg, #10B981 0%, #8B5CF6 100%)",
                         }}
                       />
                     </div>
                   </div>
 
-                  {/* 内联编辑购买/续费页链接 */}
+                  {/* 内联编辑购买页链接 */}
                   {isEditingUrl && (
-                    <div className="flex items-center gap-1.5 pt-1 animate-fade-in">
+                    <div className="flex items-center gap-1.5">
                       <input
                         autoFocus
                         value={editingUrlValue}
@@ -588,65 +588,63 @@ export function SubscriptionView({
                           if (e.key === "Enter") void handleSaveCardUrl(item.id);
                           if (e.key === "Escape") setEditingUrlId(null);
                         }}
-                        placeholder="粘贴机场购买/续费页网址，如 https://example.com"
-                        className="flex-1 px-2.5 py-1 rounded-lg bg-black/35 border border-emerald-300/40 text-[11px] text-slate-100 focus:outline-none"
+                        placeholder="粘贴购买/续费页网址…"
+                        className="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-[var(--surface-subtle)] border border-[#C4B5FD] text-[11px] text-[var(--ink-primary)] focus:outline-none"
                       />
                       <button
                         onClick={() => void handleSaveCardUrl(item.id)}
-                        className="px-2.5 py-1 rounded-lg text-[11px] mint-lilac-btn cursor-pointer"
+                        className="px-2.5 py-1 rounded-full text-[11px] misa-btn cursor-pointer shrink-0"
                       >
                         保存
                       </button>
                       <button
                         onClick={() => setEditingUrlId(null)}
-                        className="p-1 text-slate-400 hover:text-slate-200 cursor-pointer"
+                        className="icon-ghost-btn"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   )}
 
-                  {/* 底部操作条：直达购买页 + 手动刷新流量 + 编辑链接 + 移除 */}
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <button
+                  {/* 底部操作条 */}
+                  <div className="ticket-divider pt-2.5 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <motion.button
+                        whileTap={{ scale: 0.97 }}
                         onClick={() => handleOpenBuyPage(item)}
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
-                          item.url
-                            ? "bg-violet-500/20 hover:bg-violet-500/32 border border-violet-300/45 text-violet-200"
-                            : "bg-white/[0.05] hover:bg-white/[0.1] border border-dashed border-white/20 text-slate-300"
-                        }`}
-                        title={item.url ? `直达购买页：${item.url}` : "点击绑定机场购买/续费页网址"}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium soft-pill-btn cursor-pointer"
+                        title={item.url ? `直达购买页：${item.url}` : "点击绑定购买/续费页网址"}
                       >
-                        <ShoppingBag className="w-3.5 h-3.5" />
-                        <span>{item.url ? "直达购买页" : "绑定购买页"}</span>
-                      </button>
+                        <ShoppingBag className="w-3 h-3 text-[var(--lilac-meta)]" />
+                        <span>{item.url ? "购买页" : "绑定网址"}</span>
+                      </motion.button>
 
-                      <button
+                      <motion.button
+                        whileTap={{ scale: 0.97 }}
                         onClick={() => void handleRefreshOne(item)}
                         disabled={isSyncing || !item.sub_url}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs bg-white/[0.06] hover:bg-emerald-400/20 border border-white/10 hover:border-emerald-300/40 text-slate-200 hover:text-emerald-200 transition cursor-pointer disabled:opacity-40"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium soft-pill-btn cursor-pointer disabled:opacity-40"
                       >
-                        <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin" : ""}`} />
-                        <span>{isSyncing ? "刷新中…" : "刷新流量"}</span>
-                      </button>
+                        <RefreshCw className={`w-3 h-3 text-[var(--mint-ink)] ${isSyncing ? "animate-spin" : ""}`} />
+                        <span>{isSyncing ? "刷新中" : "刷新"}</span>
+                      </motion.button>
                     </div>
 
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-0.5">
                       <button
                         onClick={() => {
                           setEditingUrlId(isEditingUrl ? null : item.id);
                           setEditingUrlValue(item.url || "");
                         }}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-violet-300 hover:bg-violet-500/15 cursor-pointer"
-                        title="修改购买/官网链接"
+                        className="icon-ghost-btn hover:!text-[var(--lilac-meta)]"
+                        title="修改购买页网址"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                       </button>
                       <button
                         onClick={() => void handleDelete(item)}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-rose-300 hover:bg-rose-500/15 cursor-pointer"
-                        title="移除此卡片"
+                        className="icon-ghost-btn hover:!text-rose-500 hover:!bg-rose-500/12"
+                        title="移除卡片"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -659,183 +657,176 @@ export function SubscriptionView({
         )}
       </div>
 
-      {/* 扫描结果勾选弹窗（显示到期时间，自主选择导入哪些机场，过滤过期旧缓存） */}
-      {pickerOpen && (
-        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-2xl rounded-2xl bg-[#141824] border border-white/15 shadow-2xl overflow-hidden flex flex-col max-h-[82vh] animate-fade-in">
-            <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/10 shrink-0">
-              <div>
-                <h3 className="text-sm font-semibold text-slate-100">
-                  选择要监控的本地代理（共扫描到 {candidates.length} 个）
-                </h3>
-                <p className="text-[11px] text-slate-400 mt-0.5">
-                  已默认排除过期旧缓存，你可以根据到期时间自由勾选，并可顺手填写直达购买页网址
-                </p>
-              </div>
-              <button
-                onClick={() => setPickerOpen(false)}
-                className="text-slate-400 hover:text-slate-100 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* 快捷选择操作条 */}
-            <div className="flex items-center justify-between px-5 py-2.5 bg-white/[0.02] border-b border-white/[0.06] shrink-0">
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => {
-                    const next = new Set<string>();
-                    candidates.forEach((c, idx) => {
-                      if (!getExpiryBadge(c.expire_date).isExpired) {
-                        next.add(candidateKey(c, idx));
-                      }
-                    });
-                    setCheckedKeys(next);
-                  }}
-                  className="px-2.5 py-1 rounded-lg text-[11px] bg-emerald-400/15 border border-emerald-300/35 text-emerald-200 hover:bg-emerald-400/25 cursor-pointer"
-                >
-                  仅选未过期
-                </button>
-                <button
-                  onClick={() =>
-                    setCheckedKeys(new Set(candidates.map((c, idx) => candidateKey(c, idx))))
-                  }
-                  className="px-2.5 py-1 rounded-lg text-[11px] bg-white/[0.05] hover:bg-white/10 text-slate-300 cursor-pointer"
-                >
-                  全选
-                </button>
-                <button
-                  onClick={() => setCheckedKeys(new Set())}
-                  className="px-2.5 py-1 rounded-lg text-[11px] bg-white/[0.05] hover:bg-white/10 text-slate-400 cursor-pointer"
-                >
-                  清空
-                </button>
-              </div>
-              <span className="text-xs text-slate-400">
-                已勾选 <strong className="text-emerald-300">{checkedKeys.size}</strong> 项
-              </span>
-            </div>
-
-            {/* 候选列表 */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
-              {candidates.map((c, idx) => {
-                const key = candidateKey(c, idx);
-                const checked = checkedKeys.has(key);
-                const badge = getExpiryBadge(c.expire_date);
-                const remain = Math.max(0, c.total_traffic - c.used_traffic);
-
-                return (
-                  <div
-                    key={key}
-                    onClick={() =>
-                      setCheckedKeys((prev) => {
-                        const next = new Set(prev);
-                        if (next.has(key)) next.delete(key);
-                        else next.add(key);
-                        return next;
-                      })
-                    }
-                    className={`p-3 rounded-xl border cursor-pointer transition-all space-y-2 ${
-                      checked
-                        ? "bg-emerald-400/10 border-emerald-300/45"
-                        : "bg-white/[0.025] border-white/[0.07] hover:bg-white/[0.05]"
-                    } ${badge.isExpired && !checked ? "opacity-65" : ""}`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div
-                          className={`w-4.5 h-4.5 rounded-md border flex items-center justify-center shrink-0 ${
-                            checked
-                              ? "bg-emerald-400 border-emerald-300 text-slate-950"
-                              : "border-white/25 bg-black/25"
-                          }`}
-                        >
-                          {checked && <Check className="w-3.5 h-3.5" strokeWidth={3} />}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-xs font-semibold text-slate-100 truncate">
-                              {c.name}
-                            </span>
-                            <span className="text-[10px] px-1.5 py-0.2 rounded bg-white/[0.07] text-slate-300">
-                              {c.client}
-                            </span>
-                            {c.is_current && (
-                              <span className="text-[10px] px-1.5 py-0.2 rounded bg-emerald-400/20 text-emerald-300 font-medium">
-                                当前启用
-                              </span>
-                            )}
-                            {c.already_added && (
-                              <span className="text-[10px] px-1.5 py-0.2 rounded bg-violet-400/20 text-violet-200">
-                                已在看板中（勾选将更新）
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-3">
-                            <span>到期日：{c.expire_date || "未知 / 不限时"}</span>
-                            {c.total_traffic > 0 && (
-                              <span>
-                                剩余 {formatBytes(remain)} / {formatBytes(c.total_traffic)}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      <span
-                        className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0"
-                        style={{ color: badge.color, backgroundColor: badge.bg }}
-                      >
-                        {badge.label}
-                      </span>
-                    </div>
-
-                    {/* 可选填写购买页直达链接 */}
-                    {checked && (
-                      <div
-                        className="flex items-center gap-2 pl-7"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <Link2 className="w-3.5 h-3.5 text-violet-300 shrink-0" />
-                        <input
-                          value={candidateHomeUrls[key] ?? ""}
-                          onChange={(e) =>
-                            setCandidateHomeUrls((prev) => ({
-                              ...prev,
-                              [key]: e.target.value,
-                            }))
-                          }
-                          placeholder="购买/续费页直达网址（可选，自动识别不到时可在此粘贴）"
-                          className="flex-1 px-2.5 py-1 rounded-lg bg-black/30 border border-white/10 text-[11px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-300/50"
-                        />
-                      </div>
-                    )}
+      {/* 扫描结果勾选弹窗（适配 460×620 窄窗） */}
+      <AnimatePresence>
+        {pickerOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="absolute inset-0 z-50 bg-black/25 backdrop-blur-[3px] flex items-center justify-center p-3"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 8 }}
+              transition={{ type: "spring", stiffness: 320, damping: 28 }}
+              className="w-full max-h-[88%] rounded-2xl preview-popover overflow-hidden flex flex-col"
+            >
+              <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border-subtle)] shrink-0">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-[var(--lilac-meta)] shrink-0" />
+                    <h3 className="text-xs font-semibold text-[var(--ink-primary)] truncate">
+                      选择要监控的代理 ({candidates.length})
+                    </h3>
                   </div>
-                );
-              })}
-            </div>
+                  <p className="text-[10.5px] text-[var(--ink-muted)] mt-0.5">
+                    已自动排除过期旧缓存，可按需勾选
+                  </p>
+                </div>
+                <button
+                  onClick={() => setPickerOpen(false)}
+                  className="icon-ghost-btn shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
 
-            <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-white/10 shrink-0">
-              <button
-                onClick={() => setPickerOpen(false)}
-                className="px-4 py-2 rounded-xl text-xs bg-white/[0.06] hover:bg-white/[0.1] text-slate-300 cursor-pointer"
-              >
-                取消
-              </button>
-              <button
-                onClick={() => void handleConfirmImport()}
-                disabled={importingSelected || checkedKeys.size === 0}
-                className="px-5 py-2 rounded-xl text-xs mint-lilac-btn cursor-pointer disabled:opacity-40"
-              >
-                {importingSelected
-                  ? "正在导入…"
-                  : `确认添加选中项 (${checkedKeys.size})`}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+              <div className="flex items-center justify-between px-4 py-2 border-b border-[var(--border-subtle)] shrink-0">
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => {
+                      const next = new Set<string>();
+                      candidates.forEach((c, idx) => {
+                        if (!getExpiryBadge(c.expire_date).isExpired) {
+                          next.add(candidateKey(c, idx));
+                        }
+                      });
+                      setCheckedKeys(next);
+                    }}
+                    className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-[var(--lilac-filter-bg)] text-[var(--lilac-filter-ink)] cursor-pointer"
+                  >
+                    仅未过期
+                  </button>
+                  <button
+                    onClick={() =>
+                      setCheckedKeys(new Set(candidates.map((c, idx) => candidateKey(c, idx))))
+                    }
+                    className="px-2 py-0.5 rounded-full text-[10.5px] text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+                  >
+                    全选
+                  </button>
+                  <button
+                    onClick={() => setCheckedKeys(new Set())}
+                    className="px-2 py-0.5 rounded-full text-[10.5px] text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+                  >
+                    清空
+                  </button>
+                </div>
+                <span className="text-[11px] text-[var(--ink-secondary)] num-display">
+                  已选 <strong className="text-[var(--lilac-meta)]">{checkedKeys.size}</strong>
+                </span>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-3 space-y-2">
+                {candidates.map((c, idx) => {
+                  const key = candidateKey(c, idx);
+                  const checked = checkedKeys.has(key);
+                  const badge = getExpiryBadge(c.expire_date);
+                  const remain = Math.max(0, c.total_traffic - c.used_traffic);
+
+                  return (
+                    <div
+                      key={key}
+                      onClick={() =>
+                        setCheckedKeys((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(key)) next.delete(key);
+                          else next.add(key);
+                          return next;
+                        })
+                      }
+                      className={`p-2.5 rounded-xl cursor-pointer transition-colors space-y-2 ${
+                        checked
+                          ? "bg-[var(--surface-selected)]"
+                          : "bg-[var(--surface-subtle)] hover:bg-[var(--surface-hover)]"
+                      } ${badge.isExpired && !checked ? "opacity-55" : ""}`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2 min-w-0">
+                          <div
+                            className={`mt-0.5 w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition ${
+                              checked
+                                ? "bg-[var(--mint-accent)] border-[var(--mint-accent)] text-white"
+                                : "border-[var(--border-subtle)] bg-[var(--surface-card)]"
+                            }`}
+                          >
+                            {checked && <Check className="w-2.5 h-2.5" strokeWidth={3} />}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[var(--ink-primary)] truncate">
+                              {c.name}
+                            </div>
+                            <div className="text-[10.5px] text-[var(--ink-muted)] mt-0.5 num-display truncate">
+                              {c.client} · {c.expire_date || "长期"}
+                              {c.total_traffic > 0 ? ` · 余 ${formatBytes(remain)}` : ""}
+                            </div>
+                          </div>
+                        </div>
+
+                        <span
+                          className="px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 num-display"
+                          style={{ color: badge.color, backgroundColor: badge.bg }}
+                        >
+                          {badge.label}
+                        </span>
+                      </div>
+
+                      {checked && (
+                        <div
+                          className="flex items-center gap-1.5 pl-6"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <Link2 className="w-3 h-3 text-[var(--lilac-meta)] shrink-0" />
+                          <input
+                            value={candidateHomeUrls[key] ?? ""}
+                            onChange={(e) =>
+                              setCandidateHomeUrls((prev) => ({
+                                ...prev,
+                                [key]: e.target.value,
+                              }))
+                            }
+                            placeholder="购买/续费页网址（可选）"
+                            className="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-[var(--surface-card)] border border-[var(--border-subtle)] text-[11px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[#C4B5FD]"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-[var(--border-subtle)] shrink-0">
+                <button
+                  onClick={() => setPickerOpen(false)}
+                  className="px-3 py-1.5 rounded-full text-xs font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+                >
+                  取消
+                </button>
+                <motion.button
+                  whileTap={{ scale: 0.97 }}
+                  onClick={() => void handleConfirmImport()}
+                  disabled={importingSelected || checkedKeys.size === 0}
+                  className="px-4 py-1.5 rounded-full text-xs misa-btn cursor-pointer disabled:opacity-40"
+                >
+                  {importingSelected ? "导入中…" : `确认添加 (${checkedKeys.size})`}
+                </motion.button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

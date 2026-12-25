@@ -1,4 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
+import { AnimatePresence, motion } from "framer-motion";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ClipboardView } from "./components/ClipboardView";
 import { FileShelfView } from "./components/FileShelfView";
@@ -23,6 +24,13 @@ const DEFAULT_SETTINGS: AppSettings = {
 
 export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("clipboard");
+  const [theme, setTheme] = useState<"light" | "dark">(() => {
+    try {
+      return localStorage.getItem("mintlilac-theme") === "dark" ? "dark" : "light";
+    } catch {
+      return "light";
+    }
+  });
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [alertCount, setAlertCount] = useState(0);
   const [shelfCount, setShelfCount] = useState(0);
@@ -32,10 +40,20 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
 
+  // 同步浅色/深色主题到根元素并持久化
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem("mintlilac-theme", theme);
+    } catch {
+      // ignore
+    }
+  }, [theme]);
+
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 3200);
+    toastTimer.current = window.setTimeout(() => setToast(null), 2800);
   }, []);
 
   const refreshAlerts = useCallback(async () => {
@@ -94,59 +112,76 @@ export function App() {
   }, [refreshAlerts]);
 
   return (
-    <div className="w-screen h-screen p-0.5 bg-transparent">
-      <div className="relative w-full h-full rounded-2xl glass-window flex flex-col overflow-hidden shadow-2xl">
-        {/* 顶部 Mint & Lilac 微光饰条 */}
-        <div className="h-[2px] w-full mint-lilac-gradient opacity-80 shrink-0" />
+    <div className="relative w-screen h-screen misa-window flex flex-col overflow-hidden">
+      <TitleBar
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        alertCount={alertCount}
+        shelfCount={shelfCount}
+        theme={theme}
+        onToggleTheme={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
+      />
 
-        <TitleBar
-          activeTab={activeTab}
-          onTabChange={setActiveTab}
-          alertCount={alertCount}
-          shelfCount={shelfCount}
-          hotkeyLabel={settings.hotkey_clipboard}
-        />
-
-        <main className="flex-1 min-h-0 overflow-hidden">
-          {activeTab === "clipboard" && (
+      <main className="flex-1 min-h-0 overflow-hidden relative">
+        {activeTab === "clipboard" && (
+          <div className="h-full">
             <ClipboardView
               settings={settings}
               refreshToken={refreshToken}
               summonToken={summonToken}
               onToast={showToast}
             />
-          )}
-          {activeTab === "shelf" && (
+          </div>
+        )}
+
+        {activeTab === "shelf" && (
+          <div className="h-full">
             <FileShelfView
               refreshToken={shelfToken}
               drawerHotkey={settings.hotkey_shelf_drawer}
               onCountChanged={setShelfCount}
               onToast={showToast}
             />
-          )}
-          {activeTab === "monitor" && (
+          </div>
+        )}
+
+        {activeTab === "monitor" && (
+          <div className="h-full">
             <SubscriptionView
               settings={settings}
               onSettingsUpdated={setSettings}
               onAlertsUpdated={() => void refreshAlerts()}
               onToast={showToast}
             />
-          )}
-          {activeTab === "settings" && (
+          </div>
+        )}
+
+        {activeTab === "settings" && (
+          <div className="h-full">
             <SettingsView
               settings={settings}
               onSettingsUpdated={setSettings}
               onToast={showToast}
             />
-          )}
-        </main>
-
-        {toast && (
-          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-slate-950/92 border border-emerald-300/40 text-xs text-emerald-200 shadow-xl animate-fade-in">
-            {toast}
           </div>
         )}
-      </div>
+      </main>
+
+      {/* 极简底部提示气泡 */}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            initial={{ opacity: 0, y: 10, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.96 }}
+            transition={{ type: "spring", stiffness: 320, damping: 28 }}
+            className="absolute bottom-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#1A1D24] text-xs font-medium text-white shadow-[0_10px_28px_-6px_rgba(15,23,42,0.38)] whitespace-nowrap max-w-[90%]"
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-[#34D399] shrink-0" />
+            <span className="truncate">{toast}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

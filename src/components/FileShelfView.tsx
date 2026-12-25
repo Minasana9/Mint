@@ -1,4 +1,5 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Check,
   Copy,
@@ -15,6 +16,7 @@ import {
   GripVertical,
   Inbox,
   PanelRightOpen,
+  Sparkles,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -34,15 +36,15 @@ export function isShelfImage(item: ShelfItem): boolean {
 }
 
 export function getFileKindMeta(item: ShelfItem) {
-  if (item.is_dir) return { icon: Folder, color: "#FBBF24", label: "文件夹" };
+  if (item.is_dir) return { icon: Folder, color: "#64748B", bg: "#F3F4F6", label: "文件夹" };
   const ext = item.ext.toLowerCase();
-  if (IMAGE_EXTS.has(ext)) return { icon: FileImage, color: "#6EE7B7", label: ext.toUpperCase() };
-  if (VIDEO_EXTS.has(ext)) return { icon: FileVideo, color: "#C4B5FD", label: ext.toUpperCase() };
-  if (AUDIO_EXTS.has(ext)) return { icon: FileAudio, color: "#38BDF8", label: ext.toUpperCase() };
-  if (ARCHIVE_EXTS.has(ext)) return { icon: FileArchive, color: "#FB923C", label: ext.toUpperCase() };
-  if (CODE_EXTS.has(ext)) return { icon: FileCode2, color: "#818CF8", label: ext.toUpperCase() };
-  if (SHEET_EXTS.has(ext)) return { icon: FileSpreadsheet, color: "#34D399", label: ext.toUpperCase() };
-  return { icon: FileText, color: "#94A3B8", label: ext ? ext.toUpperCase() : "文件" };
+  if (IMAGE_EXTS.has(ext)) return { icon: FileImage, color: "#0D8A6A", bg: "#E6F7F2", label: ext.toUpperCase() };
+  if (VIDEO_EXTS.has(ext)) return { icon: FileVideo, color: "#6D55E0", bg: "#F3F0FF", label: ext.toUpperCase() };
+  if (AUDIO_EXTS.has(ext)) return { icon: FileAudio, color: "#64748B", bg: "#F3F4F6", label: ext.toUpperCase() };
+  if (ARCHIVE_EXTS.has(ext)) return { icon: FileArchive, color: "#64748B", bg: "#F3F4F6", label: ext.toUpperCase() };
+  if (CODE_EXTS.has(ext)) return { icon: FileCode2, color: "#64748B", bg: "#F3F4F6", label: ext.toUpperCase() };
+  if (SHEET_EXTS.has(ext)) return { icon: FileSpreadsheet, color: "#0D8A6A", bg: "#E6F7F2", label: ext.toUpperCase() };
+  return { icon: FileText, color: "#64748B", bg: "#F3F4F6", label: ext ? ext.toUpperCase() : "文件" };
 }
 
 interface FileShelfViewProps {
@@ -239,84 +241,90 @@ export function FileShelfView({
 
   const allValidPaths = items.filter((i) => i.exists).map((i) => i.file_path);
   const batchPaths = selectedItems.length > 0 ? selectedItems.map((i) => i.file_path) : allValidPaths;
-  const batchLabel = selectedItems.length > 0 ? `选中的 ${selectedItems.length} 个文件` : `全部 ${allValidPaths.length} 个文件`;
+  const batchLabel =
+    selectedItems.length > 0 ? `选中的 ${selectedItems.length} 个文件` : `全部 ${allValidPaths.length} 个文件`;
 
   return (
-    <div className="relative flex flex-col h-full p-4 gap-3 animate-fade-in overflow-hidden">
-      {/* 顶部工具条 */}
-      <div className="flex items-center justify-between gap-2 flex-wrap shrink-0">
-        <div className="flex items-center gap-2">
-          <button
+    <div className="relative flex flex-col h-full px-3 pb-3 pt-1 gap-2.5 overflow-hidden">
+      {/* 顶部紧凑工具栏（适配 460px 窄窗） */}
+      <div className="flex items-center justify-between gap-1.5 shrink-0">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <motion.button
+            whileTap={{ scale: 0.97 }}
             onClick={() => void api.openShelfDrawer().catch((err) => onToast(String(err)))}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs mint-lilac-btn cursor-pointer shadow-sm shadow-emerald-400/20"
-            title="弹出独立置顶悬浮小抽屉，像 Yoink / Dropover 一样随手拖入拖出"
+            className="flex items-center gap-1 px-3 py-1.5 rounded-full text-[11.5px] misa-btn cursor-pointer shrink-0"
+            title="弹出独立置顶悬浮小抽屉，随时拖入拖出"
           >
             <PanelRightOpen className="w-3.5 h-3.5" />
-            <span>弹出悬浮抽屉 ({drawerHotkey || "Alt+D"})</span>
-          </button>
+            <span>悬浮抽屉 ({drawerHotkey || "Alt+D"})</span>
+          </motion.button>
 
           {allValidPaths.length > 0 && (
             <>
               <div
                 onMouseDown={(e) => beginDragDetection(e, batchPaths)}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs bg-violet-500/20 hover:bg-violet-500/30 border border-violet-300/40 text-violet-200 font-medium cursor-grab active:cursor-grabbing select-none"
-                title="按住直接往微信、剪映、浏览器上传框或文件夹里拖出"
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-medium soft-pill-btn cursor-grab active:cursor-grabbing select-none shrink-0"
+                title="按住直接拖出到微信、剪映、浏览器上传框或文件夹"
               >
-                <GripVertical className="w-3.5 h-3.5" />
-                <span>按住拖出{selectedItems.length > 0 ? `选中 (${selectedItems.length})` : "全部"}</span>
+                <GripVertical className="w-3 h-3 text-[var(--lilac-meta)]" />
+                <span>拖出{selectedItems.length > 0 ? `(${selectedItems.length})` : ""}</span>
               </div>
 
-              <button
+              <motion.button
+                whileTap={{ scale: 0.97 }}
                 onClick={() => void handleCopyFiles(batchPaths, batchLabel)}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-slate-200 cursor-pointer"
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-medium soft-pill-btn cursor-pointer shrink-0"
+                title={`复制${batchLabel}`}
               >
-                <Copy className="w-3.5 h-3.5" />
-                <span>复制{selectedItems.length > 0 ? `选中 (${selectedItems.length})` : "全部"}</span>
-              </button>
+                <Copy className="w-3 h-3 text-[var(--mint-ink)]" />
+                <span>复制</span>
+              </motion.button>
             </>
           )}
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <span className="text-[11px] text-slate-400">
-            共 {items.length} 项{totalSize > 0 ? ` · ${formatBytes(totalSize)}` : ""}
+        <div className="flex items-center gap-1 shrink-0">
+          <span className="text-[10.5px] text-[var(--ink-muted)] num-display">
+            {items.length} 项
           </span>
           {items.length > 0 && (
-            <button
+            <motion.button
+              whileTap={{ scale: 0.97 }}
               onClick={() => void handleClearAll()}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs bg-white/[0.04] hover:bg-rose-500/15 border border-white/[0.08] hover:border-rose-400/35 text-slate-300 hover:text-rose-200 transition cursor-pointer"
+              title="清空暂存架"
+              className="icon-ghost-btn hover:!text-rose-500 hover:!bg-rose-500/12"
             >
               <Eraser className="w-3.5 h-3.5" />
-              <span>清空</span>
-            </button>
+            </motion.button>
           )}
         </div>
       </div>
 
-      {/* 主暂存区域（支持拖入 + 卡片拖拽拖出） */}
+      {/* 主暂存区域：单栏紧凑列表，方便直接从桌面拖入和跨应用拖出 */}
       <div
-        className={`flex-1 min-h-0 rounded-2xl border-2 border-dashed transition-all overflow-y-auto p-3 ${
-          isDragOver
-            ? "border-emerald-300 bg-emerald-400/10 shadow-inner"
-            : "border-white/[0.1] bg-white/[0.02]"
+        className={`flex-1 min-h-0 overflow-y-auto pr-0.5 rounded-2xl transition-all ${
+          isDragOver ? "ring-2 ring-[var(--mint-accent)] bg-[var(--mint-soft)]" : ""
         }`}
       >
         {items.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center text-center gap-3 text-slate-400 px-6">
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-400/15 to-violet-400/20 border border-white/10 flex items-center justify-center">
-              <Inbox className="w-7 h-7 text-emerald-300/80" />
+          <div className="h-full rounded-2xl bento-card flex flex-col items-center justify-center text-center gap-3 px-6">
+            <div className="w-12 h-12 rounded-2xl bg-[var(--lilac-soft)] flex items-center justify-center">
+              <Inbox className="w-6 h-6 text-[var(--lilac-meta)]" strokeWidth={1.8} />
             </div>
+
             <div className="space-y-1">
-              <p className="text-sm font-medium text-slate-200">
-                把任意文件、图片、视频或文件夹拖到这里暂存
+              <p className="text-[13px] font-semibold text-[var(--ink-primary)]">
+                把文件、图片或视频拖到这里暂存
               </p>
-              <p className="text-xs text-slate-400 max-w-md leading-relaxed">
-                暂存后可直接按住卡片<span className="text-emerald-300">拖出到微信、剪映、浏览器上传框</span>，或点击「弹出悬浮抽屉」常驻桌面边缘随时收发文件。
+              <p className="text-[11.5px] text-[var(--ink-secondary)] leading-relaxed">
+                暂存后按住任意条目即可直接拖出到微信、剪映或浏览器上传框，也可按
+                <span className="font-medium text-[var(--lilac-meta)]"> {drawerHotkey || "Alt+D"} </span>
+                呼出边缘悬浮抽屉。
               </p>
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5">
+          <div className="flex flex-col gap-1.5 pb-1">
             {items.map((item) => {
               const meta = getFileKindMeta(item);
               const Icon = meta.icon;
@@ -333,112 +341,97 @@ export function FileShelfView({
                   onMouseDown={(e) => {
                     if (item.exists) beginDragDetection(e, dragPaths);
                   }}
-                  className={`group glass-card rounded-xl p-2.5 flex flex-col justify-between gap-2 select-none ${
+                  className={`group relative bento-card rounded-xl px-2.5 py-2 flex items-center gap-2.5 select-none overflow-hidden ${
                     item.exists ? "cursor-grab active:cursor-grabbing" : "opacity-55"
-                  } ${checked ? "border-emerald-300/55 bg-emerald-400/10" : ""}`}
+                  } ${checked ? "!bg-[var(--surface-selected)]" : ""}`}
                 >
-                  {/* 顶行：多选圆圈 + 缩略图/类型图标 + 删除 */}
-                  <div className="flex items-start gap-2.5">
+                  {checked && (
+                    <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-[var(--mint-accent)]" />
+                  )}
+
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedIds((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(item.id)) next.delete(item.id);
+                        else next.add(item.id);
+                        return next;
+                      });
+                    }}
+                    title="多选以便批量拖出或复制"
+                    className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 cursor-pointer transition ${
+                      checked
+                        ? "bg-[var(--mint-accent)] border-[var(--mint-accent)] text-white"
+                        : "border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:border-[var(--mint-accent)]"
+                    }`}
+                  >
+                    {checked && <Check className="w-2.5 h-2.5" strokeWidth={3} />}
+                  </button>
+
+                  <div
+                    className="w-10 h-10 rounded-lg overflow-hidden flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: meta.bg }}
+                  >
+                    {isImg && thumbCache[item.file_path] ? (
+                      <img
+                        src={thumbCache[item.file_path]}
+                        alt={item.file_name}
+                        draggable={false}
+                        className="w-full h-full object-cover pointer-events-none"
+                      />
+                    ) : (
+                      <Icon className="w-5 h-5" style={{ color: meta.color }} />
+                    )}
+                  </div>
+
+                  <div className="flex-1 min-w-0">
+                    <div
+                      className="text-xs font-semibold text-[var(--ink-primary)] truncate"
+                      title={item.file_name}
+                    >
+                      {item.file_name}
+                    </div>
+                    <div className="flex items-center gap-1.5 mt-0.5 text-[10.5px] text-[var(--ink-muted)] num-display">
+                      <span className="text-[var(--lilac-meta)] font-medium">{meta.label}</span>
+                      <span>·</span>
+                      <span>{item.is_dir ? "目录" : formatBytes(item.file_size)}</span>
+                      {!item.exists && <span className="text-rose-500">· 已移动</span>}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <button
+                      disabled={!item.exists}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleCopyFiles([item.file_path], `「${item.file_name}」`);
+                      }}
+                      className="icon-ghost-btn hover:!text-[var(--mint-ink)]"
+                      title="复制文件 (Ctrl+V 直接发送)"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        setSelectedIds((prev) => {
-                          const next = new Set(prev);
-                          if (next.has(item.id)) next.delete(item.id);
-                          else next.add(item.id);
-                          return next;
-                        });
+                        void api.revealInExplorer(item.file_path);
                       }}
-                      title="多选以便批量拖出或复制"
-                      className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 cursor-pointer transition ${
-                        checked
-                          ? "bg-emerald-400 border-emerald-300 text-slate-950"
-                          : "border-white/20 bg-black/25 hover:border-emerald-300/60"
-                      }`}
+                      className="icon-ghost-btn hover:!text-[var(--lilac-meta)]"
+                      title="在资源管理器中定位"
                     >
-                      {checked && <Check className="w-3 h-3" strokeWidth={3} />}
+                      <FolderOpen className="w-3.5 h-3.5" />
                     </button>
-
-                    <div className="w-12 h-12 rounded-lg bg-black/35 border border-white/[0.08] overflow-hidden flex items-center justify-center shrink-0">
-                      {isImg && thumbCache[item.file_path] ? (
-                        <img
-                          src={thumbCache[item.file_path]}
-                          alt={item.file_name}
-                          draggable={false}
-                          className="w-full h-full object-cover pointer-events-none"
-                        />
-                      ) : (
-                        <Icon className="w-6 h-6" style={{ color: meta.color }} />
-                      )}
-                    </div>
-
-                    <div className="flex-1 min-w-0">
-                      <div
-                        className="text-xs font-medium text-slate-100 truncate"
-                        title={item.file_name}
-                      >
-                        {item.file_name}
-                      </div>
-                      <div className="flex items-center gap-1.5 mt-1 text-[10px]">
-                        <span
-                          className="px-1.5 py-0.2 rounded"
-                          style={{ backgroundColor: `${meta.color}20`, color: meta.color }}
-                        >
-                          {meta.label}
-                        </span>
-                        <span className="text-slate-400">
-                          {item.is_dir ? "目录" : formatBytes(item.file_size)}
-                        </span>
-                        {!item.exists && (
-                          <span className="text-rose-400">文件已移动/删除</span>
-                        )}
-                      </div>
-                    </div>
-
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
                         void handleRemove(item.id);
                       }}
+                      className="icon-ghost-btn hover:!text-rose-500 hover:!bg-rose-500/12"
                       title="移出暂存架"
-                      className="p-1 rounded-md text-slate-500 hover:text-rose-300 hover:bg-rose-500/15 cursor-pointer shrink-0"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
-                  </div>
-
-                  {/* 底行：拖拽提示 + 复制文件 + 资源管理器定位 */}
-                  <div className="flex items-center justify-between gap-1 pt-1.5 border-t border-white/[0.06]">
-                    <span className="flex items-center gap-1 text-[10px] text-slate-500">
-                      <GripVertical className="w-3 h-3" />
-                      <span>按住拖出</span>
-                    </span>
-
-                    <div className="flex items-center gap-1">
-                      <button
-                        disabled={!item.exists}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleCopyFiles([item.file_path], `「${item.file_name}」`);
-                        }}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] bg-white/[0.06] hover:bg-emerald-400/20 text-slate-200 hover:text-emerald-200 cursor-pointer disabled:opacity-35"
-                        title="复制文件到系统剪贴板（Ctrl+V 直接发文件）"
-                      >
-                        <Copy className="w-3 h-3" />
-                        <span>复制</span>
-                      </button>
-
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void api.revealInExplorer(item.file_path);
-                        }}
-                        className="p-1 rounded-md bg-white/[0.05] hover:bg-white/15 text-slate-400 hover:text-slate-100 cursor-pointer"
-                        title="在资源管理器中定位"
-                      >
-                        <FolderOpen className="w-3 h-3" />
-                      </button>
-                    </div>
                   </div>
                 </div>
               );
@@ -447,14 +440,31 @@ export function FileShelfView({
         )}
       </div>
 
-      {/* 拖入高亮覆盖层 */}
-      {isDragOver && (
-        <div className="pointer-events-none absolute inset-4 rounded-2xl bg-emerald-400/12 border-2 border-emerald-300 flex items-center justify-center backdrop-blur-[2px]">
-          <div className="px-5 py-3 rounded-xl bg-slate-950/90 border border-emerald-300/50 text-sm font-semibold text-emerald-200 shadow-2xl">
-            松开鼠标，立即存入 Mint 文件暂存架
-          </div>
-        </div>
+      {totalSize > 0 && (
+        <footer className="flex items-center justify-between text-[10.5px] text-[var(--ink-muted)] px-1 shrink-0 num-display">
+          <span>按住任意行可直接拖出到其他应用</span>
+          <span>共 {formatBytes(totalSize)}</span>
+        </footer>
       )}
+
+      {/* 拖入极简高亮覆盖层 */}
+      <AnimatePresence>
+        {isDragOver && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="pointer-events-none absolute inset-3 rounded-2xl border-2 border-dashed border-[var(--mint-accent)] bg-[var(--mint-soft)] flex items-center justify-center backdrop-blur-xs z-20"
+          >
+            <div className="flex items-center gap-2 px-4 py-2 rounded-full preview-popover">
+              <Sparkles className="w-4 h-4 text-[var(--lilac-meta)]" />
+              <span className="text-xs font-semibold text-[var(--ink-primary)]">
+                松开鼠标，立即存入 MintLilac 暂存架
+              </span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

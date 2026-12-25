@@ -282,12 +282,13 @@ async fn open_shelf_drawer(app: AppHandle) -> Result<(), String> {
     }
 
     let url = WebviewUrl::App("index.html".into());
-    let drawer = WebviewWindowBuilder::new(&app, "shelf-drawer", url)
-        .title("Mint 文件暂存抽屉")
+    let _drawer = WebviewWindowBuilder::new(&app, "shelf-drawer", url)
+        .title("MintLilac 文件暂存抽屉")
         .inner_size(320.0, 440.0)
         .min_inner_size(280.0, 300.0)
         .decorations(false)
-        .transparent(true)
+        .transparent(false)
+        .shadow(true)
         .always_on_top(true)
         .skip_taskbar(true)
         .resizable(true)
@@ -295,10 +296,6 @@ async fn open_shelf_drawer(app: AppHandle) -> Result<(), String> {
         .build()
         .map_err(|e| format!("打开悬浮文件抽屉失败: {e}"))?;
 
-    #[cfg(target_os = "windows")]
-    {
-        let _ = window_vibrancy::apply_acrylic(&drawer, Some((15, 17, 23, 220)));
-    }
     Ok(())
 }
 
@@ -455,7 +452,7 @@ fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
 
 #[tauri::command]
 fn get_db_path(state: State<'_, AppState>) -> String {
-    state.db.data_dir.join("mint.db").to_string_lossy().to_string()
+    state.db.data_dir.join("mintlilac.db").to_string_lossy().to_string()
 }
 
 #[tauri::command]
@@ -633,14 +630,7 @@ pub fn run() {
         .setup(move |app| {
             let handle = app.handle().clone();
 
-            if let Some(main_win) = app.get_webview_window("main") {
-                #[cfg(target_os = "windows")]
-                {
-                    let _ = window_vibrancy::apply_acrylic(&main_win, Some((15, 17, 23, 215)));
-                }
-            }
-
-            let i_show = MenuItem::with_id(app, "show", "打开 Mint", true, None::<&str>)?;
+            let i_show = MenuItem::with_id(app, "show", "打开 MintLilac", true, None::<&str>)?;
             let i_clip = MenuItem::with_id(app, "clipboard", "超级剪贴板", true, None::<&str>)?;
             let i_shelf = MenuItem::with_id(app, "shelf", "文件暂存架", true, None::<&str>)?;
             let i_drawer = MenuItem::with_id(app, "shelf_drawer", "弹出悬浮文件抽屉", true, None::<&str>)?;
@@ -649,14 +639,14 @@ pub fn run() {
             let i_close_pins =
                 MenuItem::with_id(app, "close_pins", "关闭所有桌面贴图", true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
-            let i_quit = MenuItem::with_id(app, "quit", "退出 Mint", true, None::<&str>)?;
+            let i_quit = MenuItem::with_id(app, "quit", "退出 MintLilac", true, None::<&str>)?;
             let tray_menu = Menu::with_items(
                 app,
                 &[&i_show, &i_clip, &i_shelf, &i_drawer, &i_mon, &i_set, &i_close_pins, &sep, &i_quit],
             )?;
 
             let mut tray_builder = TrayIconBuilder::with_id("main-tray")
-                .tooltip("Mint — 效率与代理监控中心")
+                .tooltip("MintLilac — 效率与代理监控中心")
                 .menu(&tray_menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app_h, event| match event.id.as_ref() {
@@ -760,5 +750,5 @@ pub fn run() {
             save_settings,
         ])
         .run(tauri::generate_context!())
-        .expect("运行 Mint Tauri 应用失败");
+        .expect("运行 MintLilac Tauri 应用失败");
 }

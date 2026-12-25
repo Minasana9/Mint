@@ -1,6 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { AnimatePresence, motion } from "framer-motion";
 import { Copy, Eraser, FolderOpen, GripVertical, Inbox, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
@@ -132,30 +133,38 @@ export function ShelfDrawerView() {
   const validPaths = items.filter((i) => i.exists).map((i) => i.file_path);
 
   return (
-    <div className="w-screen h-screen p-0.5 bg-transparent select-none">
-      <div className="relative w-full h-full rounded-2xl glass-window flex flex-col overflow-hidden shadow-2xl">
-        <div className="h-[2px] w-full mint-lilac-gradient opacity-85 shrink-0" />
-
+    <div className="relative w-screen h-screen misa-window flex flex-col overflow-hidden select-none">
         {/* 顶部拖拽标题栏 */}
         <header
           data-tauri-drag-region
-          className="flex items-center justify-between px-3 h-10 border-b border-white/[0.08] shrink-0"
+          className="flex items-center justify-between px-3 h-10 border-b border-[#E7E9EE] bg-white shrink-0"
         >
-          <div data-tauri-drag-region className="flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-emerald-300" />
-            <span data-tauri-drag-region className="text-xs font-semibold text-slate-100">
-              文件暂存抽屉 ({items.length})
+          <div data-tauri-drag-region className="flex items-center gap-2">
+            <div
+              data-tauri-drag-region
+              className="w-6 h-6 rounded-md bg-[#E6F7F2] border border-[#C8EFE3] flex items-center justify-center"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#0D8A6A]" />
+            </div>
+            <span data-tauri-drag-region className="text-xs font-semibold text-[#1F2329]">
+              暂存抽屉
+            </span>
+            <span
+              data-tauri-drag-region
+              className="px-1.5 py-0.5 rounded-md bg-[#F1F3F5] text-[#64748B] text-[10px] font-semibold num-display"
+            >
+              {items.length}
             </span>
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-0.5">
             {validPaths.length > 0 && (
               <button
                 onClick={() =>
                   void api.copyFilesToClipboard(validPaths).then(() => flashTip("已复制全部文件"))
                 }
                 title="复制全部文件"
-                className="p-1 rounded-md text-slate-400 hover:text-emerald-200 hover:bg-white/10 cursor-pointer"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#1F2329] hover:bg-[#EBEDF0] transition cursor-pointer"
               >
                 <Copy className="w-3.5 h-3.5" />
               </button>
@@ -169,7 +178,7 @@ export function ShelfDrawerView() {
                   })
                 }
                 title="清空抽屉"
-                className="p-1 rounded-md text-slate-400 hover:text-rose-300 hover:bg-rose-500/15 cursor-pointer"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-rose-500 hover:bg-rose-50 transition cursor-pointer"
               >
                 <Eraser className="w-3.5 h-3.5" />
               </button>
@@ -177,7 +186,7 @@ export function ShelfDrawerView() {
             <button
               onClick={() => void getCurrentWindow().close()}
               title="关闭悬浮抽屉"
-              className="p-1 rounded-md text-slate-400 hover:text-rose-300 hover:bg-rose-500/15 cursor-pointer"
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-rose-500 hover:bg-rose-50 transition cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -187,97 +196,113 @@ export function ShelfDrawerView() {
         {/* 文件列表与拖入区 */}
         <div
           className={`flex-1 min-h-0 p-2.5 overflow-y-auto space-y-2 transition-colors ${
-            isDragOver ? "bg-emerald-400/12" : ""
+            isDragOver ? "bg-[#E6F7F2]/60" : ""
           }`}
         >
           {items.length === 0 ? (
-            <div className="h-full rounded-xl border border-dashed border-white/15 flex flex-col items-center justify-center text-center p-4 gap-2 text-slate-400">
-              <Inbox className="w-7 h-7 text-emerald-300/60" />
-              <p className="text-xs text-slate-300">拖入文件、图片或视频</p>
-              <p className="text-[11px] text-slate-500">随时按住拖出到微信 / 剪映 / 浏览器</p>
+            <div className="h-full rounded-xl border border-dashed border-[#D5DBE5] bg-white flex flex-col items-center justify-center text-center p-4 gap-2">
+              <div className="w-10 h-10 rounded-xl bg-[#F5F6F8] flex items-center justify-center">
+                <Inbox className="w-5 h-5 text-[#94A3B8]" />
+              </div>
+              <p className="text-xs font-semibold text-[#1F2329]">拖入文件、图片或视频</p>
+              <p className="text-[11px] text-[#94A3B8] leading-relaxed">
+                随时按住卡片拖出到微信 / 剪映 / 浏览器
+              </p>
             </div>
           ) : (
-            items.map((item) => {
-              const meta = getFileKindMeta(item);
-              const Icon = meta.icon;
-              const isImg = isShelfImage(item);
-              return (
-                <div
-                  key={item.id}
-                  onMouseDown={(e) => {
-                    if (item.exists) beginDragOut(e, [item.file_path]);
-                  }}
-                  className="glass-card rounded-xl p-2 flex items-center gap-2 cursor-grab active:cursor-grabbing"
-                >
-                  <div className="w-9 h-9 rounded-lg bg-black/35 border border-white/[0.08] overflow-hidden flex items-center justify-center shrink-0">
-                    {isImg && thumbCache[item.file_path] ? (
-                      <img
-                        src={thumbCache[item.file_path]}
-                        alt=""
-                        draggable={false}
-                        className="w-full h-full object-cover pointer-events-none"
-                      />
-                    ) : (
-                      <Icon className="w-4.5 h-4.5" style={{ color: meta.color }} />
-                    )}
-                  </div>
-
-                  <div className="flex-1 min-w-0">
-                    <div className="text-xs text-slate-100 truncate" title={item.file_name}>
-                      {item.file_name}
+            <AnimatePresence initial={false}>
+              {items.map((item) => {
+                const meta = getFileKindMeta(item);
+                const Icon = meta.icon;
+                const isImg = isShelfImage(item);
+                return (
+                  <motion.div
+                    layout
+                    key={item.id}
+                    initial={{ opacity: 0, y: 4, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.96 }}
+                    onMouseDown={(e) => {
+                      if (item.exists) beginDragOut(e, [item.file_path]);
+                    }}
+                    className="bento-card rounded-xl p-2 flex items-center gap-2.5 cursor-grab active:cursor-grabbing"
+                  >
+                    <div
+                      className="w-9 h-9 rounded-lg overflow-hidden flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: meta.bg }}
+                    >
+                      {isImg && thumbCache[item.file_path] ? (
+                        <img
+                          src={thumbCache[item.file_path]}
+                          alt=""
+                          draggable={false}
+                          className="w-full h-full object-cover pointer-events-none"
+                        />
+                      ) : (
+                        <Icon className="w-4.5 h-4.5" style={{ color: meta.color }} />
+                      )}
                     </div>
-                    <div className="text-[10px] text-slate-400">
-                      {item.is_dir ? "文件夹" : formatBytes(item.file_size)}
-                    </div>
-                  </div>
 
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    <button
-                      disabled={!item.exists}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void api
-                          .copyFilesToClipboard([item.file_path])
-                          .then(() => flashTip("已复制，可 Ctrl+V 粘贴"));
-                      }}
-                      title="复制文件"
-                      className="p-1 rounded-md text-slate-400 hover:text-emerald-200 hover:bg-white/10 cursor-pointer"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void api.revealInExplorer(item.file_path);
-                      }}
-                      title="资源管理器定位"
-                      className="p-1 rounded-md text-slate-400 hover:text-slate-100 hover:bg-white/10 cursor-pointer"
-                    >
-                      <FolderOpen className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void api.removeShelfItem(item.id).then(load);
-                      }}
-                      title="移除"
-                      className="p-1 rounded-md text-slate-500 hover:text-rose-300 hover:bg-rose-500/15 cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              );
-            })
+                    <div className="flex-1 min-w-0">
+                      <div
+                        className="text-xs font-medium text-[#1F2329] truncate"
+                        title={item.file_name}
+                      >
+                        {item.file_name}
+                      </div>
+                      <div className="text-[10px] text-[#94A3B8] num-display mt-0.5">
+                        {item.is_dir ? "文件夹" : formatBytes(item.file_size)}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        disabled={!item.exists}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void api
+                            .copyFilesToClipboard([item.file_path])
+                            .then(() => flashTip("已复制，可 Ctrl+V 粘贴"));
+                        }}
+                        title="复制文件"
+                        className="p-1 rounded-md text-[#94A3B8] hover:text-[#1F2329] hover:bg-[#F1F3F5] transition cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void api.revealInExplorer(item.file_path);
+                        }}
+                        title="资源管理器定位"
+                        className="p-1 rounded-md text-[#94A3B8] hover:text-[#1F2329] hover:bg-[#F1F3F5] transition cursor-pointer"
+                      >
+                        <FolderOpen className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void api.removeShelfItem(item.id).then(load);
+                        }}
+                        title="移除"
+                        className="p-1 rounded-md text-[#94A3B8] hover:text-rose-500 hover:bg-rose-50 transition cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </motion.div>
+                );
+              })}
+            </AnimatePresence>
           )}
         </div>
 
         {/* 底部一键拖出全部手把 */}
         {validPaths.length > 0 && (
-          <div className="p-2 border-t border-white/[0.07] shrink-0">
+          <div className="p-2.5 border-t border-[#E8EBF0] bg-white/80 shrink-0">
             <div
               onMouseDown={(e) => beginDragOut(e, validPaths)}
-              className="w-full py-1.5 rounded-xl bg-gradient-to-r from-emerald-400/20 to-violet-400/25 border border-emerald-300/35 text-xs font-medium text-emerald-200 flex items-center justify-center gap-1.5 cursor-grab active:cursor-grabbing"
+              className="w-full py-2 rounded-lg misa-btn text-xs flex items-center justify-center gap-1.5 cursor-grab active:cursor-grabbing"
             >
               <GripVertical className="w-3.5 h-3.5" />
               <span>按住拖出全部 {validPaths.length} 个文件</span>
@@ -285,12 +310,18 @@ export function ShelfDrawerView() {
           </div>
         )}
 
-        {tip && (
-          <div className="absolute bottom-12 left-1/2 -translate-x-1/2 px-3 py-1 rounded-lg bg-slate-950/92 border border-emerald-300/40 text-[11px] text-emerald-200 shadow-lg whitespace-nowrap">
-            {tip}
-          </div>
-        )}
-      </div>
+        <AnimatePresence>
+          {tip && (
+            <motion.div
+              initial={{ opacity: 0, y: 6, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 4, scale: 0.96 }}
+              className="absolute bottom-14 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-[#1F2329] text-[11px] font-medium text-white shadow-md whitespace-nowrap"
+            >
+              {tip}
+            </motion.div>
+          )}
+        </AnimatePresence>
     </div>
   );
 }

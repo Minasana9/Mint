@@ -1,4 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Check,
   Code2,
@@ -12,9 +13,11 @@ import {
   Globe,
   Image as ImageIcon,
   Layers,
+  Maximize2,
   Pin,
   Plus,
   Search,
+  Sparkles,
   Tag,
   Trash2,
   X,
@@ -31,14 +34,14 @@ import {
 import type { AppSettings, ClipboardItem, TagItem } from "../types";
 
 const TAG_COLORS = [
-  "#6EE7B7",
-  "#C4B5FD",
+  "#10B981",
+  "#8B7CF6",
   "#38BDF8",
-  "#FBBF24",
-  "#FB7185",
-  "#FB923C",
-  "#2DD4BF",
-  "#818CF8",
+  "#F59E0B",
+  "#F43F5E",
+  "#F97316",
+  "#14B8A6",
+  "#6366F1",
 ];
 
 interface ClipboardViewProps {
@@ -61,9 +64,11 @@ export function ClipboardView({
   const [selectedTagId, setSelectedTagId] = useState<number | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
 
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [revealedIds, setRevealedIds] = useState<Set<number>>(new Set());
   const [renderRichHtml, setRenderRichHtml] = useState(false);
   const [imgCache, setImgCache] = useState<Record<string, string>>({});
+  const [imgDims, setImgDims] = useState<Record<string, { w: number; h: number }>>({});
 
   const [tagMenuOpen, setTagMenuOpen] = useState(false);
   const [newTagOpen, setNewTagOpen] = useState(false);
@@ -103,6 +108,7 @@ export function ClipboardView({
 
   useEffect(() => {
     setRevealedIds(new Set());
+    setPreviewOpen(false);
     searchRef.current?.focus();
     searchRef.current?.select();
   }, [summonToken]);
@@ -114,7 +120,7 @@ export function ClipboardView({
 
   useEffect(() => {
     setTagMenuOpen(false);
-  }, [selectedItem?.id]);
+  }, [selectedItem?.id, previewOpen]);
 
   // 按需加载可见图片的 DataURL
   useEffect(() => {
@@ -137,7 +143,7 @@ export function ClipboardView({
           const dataUrl = await api.readImageDataUrl(p);
           entries.push([p, dataUrl]);
         } catch {
-          // ignore unreadable
+          // ignore
         }
       }
       if (!cancelled && entries.length > 0) {
@@ -157,6 +163,7 @@ export function ClipboardView({
   const handlePaste = useCallback(
     async (item: ClipboardItem | null, plainTextOnly = false) => {
       if (!item) return;
+      setPreviewOpen(false);
       try {
         await api.pasteClipboardItem(item.id, plainTextOnly, true);
       } catch (err) {
@@ -202,7 +209,10 @@ export function ClipboardView({
       }
       try {
         const ok = await api.deleteClipboardItem(item.id);
-        if (ok) await loadData();
+        if (ok) {
+          setPreviewOpen(false);
+          await loadData();
+        }
       } catch (err) {
         onToast(String(err));
       }
@@ -248,6 +258,7 @@ export function ClipboardView({
   const handleClearUnpinned = async () => {
     try {
       const removed = await api.clearUnpinnedItems();
+      setPreviewOpen(false);
       await loadData();
       onToast(`已清理 ${removed} 条非置顶记录`);
     } catch (err) {
@@ -255,22 +266,43 @@ export function ClipboardView({
     }
   };
 
-  // 全键盘导航
+  // 全键盘流：↑↓ 选择、Space 按需浮层预览、Enter 粘贴、Esc 关闭预览/隐藏窗口
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (newTagOpen) {
-        if (e.key === "Escape") setNewTagOpen(false);
+        if (e.key === "Escape") {
+          setNewTagOpen(false);
+          e.preventDefault();
+        }
         return;
       }
 
       if (e.key === "Escape") {
-        if (search) {
+        e.preventDefault();
+        if (previewOpen) {
+          setPreviewOpen(false);
+        } else if (search) {
           setSearch("");
         } else {
           void getCurrentWindow().hide();
         }
-        e.preventDefault();
         return;
+      }
+
+      // Space 键：按需弹出 / 关闭毛玻璃浮层预览
+      if (e.key === " " || e.code === "Space") {
+        const activeEl = document.activeElement;
+        const typingInSearch = activeEl === searchRef.current && search.length > 0;
+        if (previewOpen) {
+          e.preventDefault();
+          setPreviewOpen(false);
+          return;
+        }
+        if (!typingInSearch && selectedItem) {
+          e.preventDefault();
+          setPreviewOpen(true);
+          return;
+        }
       }
 
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -331,6 +363,7 @@ export function ClipboardView({
     selectedItem,
     search,
     newTagOpen,
+    previewOpen,
     handlePaste,
     handleCopyOnly,
     handleTogglePin,
@@ -354,67 +387,79 @@ export function ClipboardView({
     { id: "pinned", label: "置顶" },
   ];
 
+  const getBadgeIcon = (item: ClipboardItem, imgPath: string | null) => {
+    if (imgPath) return ImageIcon;
+    if (item.content_type === "html") return Globe;
+    if (item.content_type === "file") return Folder;
+    if (looksLikeCode(item.content_text)) return Code2;
+    return FileText;
+  };
+
+  const looksLikeUrl = (text: string) => /^https?:\/\/\S+$/i.test(text.trim());
+
   return (
-    <div className="flex flex-col h-full p-3 gap-2.5 animate-fade-in overflow-hidden">
-      {/* 顶部搜索与清空按钮 */}
-      <div className="flex items-center gap-2 shrink-0">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+    <div className="relative flex flex-col h-full px-3 pb-2.5 pt-1 gap-2 overflow-hidden">
+      {/* 顶部悬浮毛玻璃搜索胶囊（聚焦时亮起丁香紫边框与外发光） */}
+      <div className="flex items-center gap-1.5 shrink-0">
+        <div className="relative flex-1 search-glass rounded-full flex items-center">
+          <Search className="w-3.5 h-3.5 text-[var(--ink-muted)] ml-3 shrink-0 pointer-events-none" />
           <input
             ref={searchRef}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="实时搜索文本、代码、文件名或来源应用…"
-            className="w-full pl-9 pr-8 py-2 rounded-xl bg-white/[0.05] border border-white/[0.08] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-300/50 transition"
+            placeholder="搜索剪贴板、代码、链接或来源…"
+            className="w-full h-[34px] px-2 pr-7 bg-transparent text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
           />
           {search && (
             <button
               onClick={() => setSearch("")}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 cursor-pointer"
+              className="absolute right-2.5 text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
 
-        <button
+        <motion.button
+          whileTap={{ scale: 0.97 }}
           onClick={handleClearUnpinned}
-          className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs bg-white/[0.04] border border-white/[0.08] text-slate-300 hover:text-rose-200 hover:border-rose-400/30 transition cursor-pointer"
-          title="清空所有未置顶的历史记录（保留置顶项）"
+          className="w-[34px] h-[34px] rounded-full hover:bg-rose-500/12 flex items-center justify-center text-[var(--ink-muted)] hover:text-rose-500 transition cursor-pointer shrink-0"
+          title="清空所有未置顶记录（置顶项会完整保留）"
         >
           <Eraser className="w-3.5 h-3.5" />
-          <span>清空非置顶</span>
-        </button>
+        </motion.button>
       </div>
 
-      {/* 类型与多色标签筛选栏 */}
-      <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-        {typeFilters.map((f) => (
-          <button
-            key={f.id}
-            onClick={() => setContentType(f.id)}
-            className={`px-2.5 py-1 rounded-lg text-[11px] border transition cursor-pointer ${
-              contentType === f.id
-                ? "bg-emerald-400/18 border-emerald-300/45 text-emerald-200 font-medium"
-                : "bg-white/[0.03] border-white/[0.06] text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]"
-            }`}
-          >
-            {f.label}
-          </button>
-        ))}
+      {/* 无边框轻巧筛选条：layoutId="filter-pill" 丁香紫弹性滑动胶囊 */}
+      <div className="flex items-center gap-0.5 flex-wrap shrink-0 px-0.5">
+        {typeFilters.map((f) => {
+          const active = contentType === f.id;
+          return (
+            <motion.button
+              key={f.id}
+              whileTap={{ scale: 0.97 }}
+              onClick={() => setContentType(f.id)}
+              className={`relative px-2.5 py-0.5 rounded-full text-[11px] font-medium transition-colors duration-200 cursor-pointer z-10 ${
+                active
+                  ? "text-[var(--lilac-filter-ink)] font-semibold"
+                  : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+              }`}
+            >
+              {active && (
+                <motion.div
+                  layoutId="filter-pill"
+                  transition={{ type: "spring", stiffness: 380, damping: 30 }}
+                  className="absolute inset-0 rounded-full bg-[var(--lilac-filter-bg)] -z-10"
+                />
+              )}
+              {f.label}
+            </motion.button>
+          );
+        })}
 
-        <div className="w-px h-4 bg-white/10 mx-1" />
-
-        <button
-          onClick={() => setSelectedTagId(null)}
-          className={`px-2.5 py-1 rounded-lg text-[11px] border transition cursor-pointer ${
-            selectedTagId === null
-              ? "bg-violet-400/18 border-violet-300/45 text-violet-200 font-medium"
-              : "bg-white/[0.03] border-white/[0.06] text-slate-400 hover:text-slate-200"
-          }`}
-        >
-          全部标签
-        </button>
+        {tags.length > 0 && (
+          <span className="w-px h-3 bg-[var(--border-subtle)] mx-0.5" />
+        )}
 
         {tags.map((tag) => {
           const active = selectedTagId === tag.id;
@@ -422,15 +467,14 @@ export function ClipboardView({
             <button
               key={tag.id}
               onClick={() => setSelectedTagId(active ? null : tag.id)}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] border transition cursor-pointer"
-              style={{
-                color: tag.color,
-                borderColor: active ? tag.color : "rgba(255,255,255,0.08)",
-                backgroundColor: active ? `${tag.color}22` : "rgba(255,255,255,0.03)",
-              }}
+              className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                active
+                  ? "bg-[var(--lilac-soft)] text-[var(--lilac-ink)] font-semibold"
+                  : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+              }`}
             >
               <span
-                className="w-1.5 h-1.5 rounded-full"
+                className="w-1.5 h-1.5 rounded-full shrink-0"
                 style={{ backgroundColor: tag.color }}
               />
               <span>{tag.name}</span>
@@ -441,271 +485,340 @@ export function ClipboardView({
         <div className="relative">
           <button
             onClick={() => setNewTagOpen((v) => !v)}
-            className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] bg-white/[0.03] border border-dashed border-white/15 text-slate-400 hover:text-emerald-200 hover:border-emerald-300/40 transition cursor-pointer"
+            className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
+            title="新建标签"
           >
             <Plus className="w-3 h-3" />
-            <span>标签</span>
           </button>
 
-          {newTagOpen && (
-            <div className="absolute left-0 top-8 z-30 w-60 p-3 rounded-xl bg-[#161a24] border border-white/15 shadow-2xl space-y-2.5">
-              <div className="text-xs font-medium text-slate-200">新建多色标签</div>
-              <input
-                autoFocus
-                value={newTagName}
-                onChange={(e) => setNewTagName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") void handleCreateTag();
-                }}
-                placeholder="输入标签名称…"
-                maxLength={14}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-white/[0.06] border border-white/10 text-xs text-slate-100 focus:outline-none focus:border-emerald-300/50"
-              />
-              <div className="flex items-center gap-1.5">
-                {TAG_COLORS.map((c) => (
+          <AnimatePresence>
+            {newTagOpen && (
+              <motion.div
+                initial={{ opacity: 0, y: 4, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 4, scale: 0.96 }}
+                transition={{ type: "spring", stiffness: 320, damping: 28 }}
+                className="absolute right-0 top-7 z-40 w-52 p-3 rounded-2xl preview-popover space-y-2.5"
+              >
+                <div className="text-xs font-semibold text-[var(--ink-primary)]">新建标签</div>
+                <input
+                  autoFocus
+                  value={newTagName}
+                  onChange={(e) => setNewTagName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void handleCreateTag();
+                  }}
+                  placeholder="输入标签名称…"
+                  maxLength={14}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--surface-subtle)] text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--mint-accent)]"
+                />
+                <div className="flex items-center gap-1.5">
+                  {TAG_COLORS.map((c) => (
+                    <button
+                      key={c}
+                      onClick={() => setNewTagColor(c)}
+                      className="w-4 h-4 rounded-full cursor-pointer transition-transform hover:scale-110"
+                      style={{
+                        backgroundColor: c,
+                        boxShadow: newTagColor === c ? `0 0 0 2px var(--surface-card), 0 0 0 3.5px ${c}` : "none",
+                      }}
+                    />
+                  ))}
+                </div>
+                <div className="flex justify-end gap-1.5 pt-0.5">
                   <button
-                    key={c}
-                    onClick={() => setNewTagColor(c)}
-                    className="w-5 h-5 rounded-full cursor-pointer transition-transform hover:scale-110"
-                    style={{
-                      backgroundColor: c,
-                      boxShadow: newTagColor === c ? "0 0 0 2px #fff" : "none",
-                    }}
-                  />
-                ))}
-              </div>
-              <div className="flex justify-end gap-1.5">
-                <button
-                  onClick={() => setNewTagOpen(false)}
-                  className="px-2.5 py-1 rounded-lg text-xs text-slate-400 hover:text-slate-200 cursor-pointer"
-                >
-                  取消
-                </button>
-                <button
-                  onClick={() => void handleCreateTag()}
-                  className="px-3 py-1 rounded-lg text-xs mint-lilac-btn cursor-pointer"
-                >
-                  创建
-                </button>
-              </div>
-            </div>
-          )}
+                    onClick={() => setNewTagOpen(false)}
+                    className="px-2 py-1 rounded-md text-xs text-[var(--ink-secondary)] cursor-pointer"
+                  >
+                    取消
+                  </button>
+                  <motion.button
+                    whileTap={{ scale: 0.96 }}
+                    onClick={() => void handleCreateTag()}
+                    className="px-3 py-1 rounded-full text-xs misa-btn cursor-pointer"
+                  >
+                    创建
+                  </motion.button>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
 
-      {/* 双栏主体：左侧历史列表 + 右侧详情预览 */}
-      <div className="flex-1 grid grid-cols-12 gap-3 min-h-0">
-        {/* 左侧列表 (5 cols) */}
-        <div
-          ref={listRef}
-          className="col-span-5 glass-panel rounded-xl p-2 overflow-y-auto space-y-1.5"
-        >
-          {items.length === 0 ? (
-            <div className="h-full flex flex-col items-center justify-center text-slate-500 text-xs gap-2">
-              <Layers className="w-8 h-8 opacity-40" />
-              <span>暂无剪贴板记录，复制任意内容即自动捕获</span>
-            </div>
-          ) : (
-            items.map((item) => {
-              const selected = selectedItem?.id === item.id;
-              const imgPath = getPinnableImagePath(item);
-              const masked =
-                item.is_sensitive && settings.mask_sensitive && !revealedIds.has(item.id);
-              const snippet = masked
-                ? maskSensitive(item.content_text)
-                : item.content_text.replace(/\s+/g, " ").trim() || "(空内容)";
+      {/* 单栏紧凑高密度列表（无入场延迟动画，保证 Alt+V / ↑↓ / Enter 零延迟爽快感） */}
+      <div
+        ref={listRef}
+        className="flex-1 min-h-0 overflow-y-auto pr-0.5 space-y-1"
+      >
+        {items.length === 0 ? (
+          <div className="h-full flex flex-col items-center justify-center text-[var(--ink-muted)] text-xs gap-2">
+            <Layers className="w-6 h-6 opacity-45" />
+            <span>复制任意内容，即刻轻盈收录</span>
+          </div>
+        ) : (
+          items.map((item) => {
+            const selected = selectedItem?.id === item.id;
+            const imgPath = getPinnableImagePath(item);
+            const BadgeIcon = getBadgeIcon(item, imgPath);
+            const masked =
+              item.is_sensitive && settings.mask_sensitive && !revealedIds.has(item.id);
+            const snippet = masked
+              ? maskSensitive(item.content_text)
+              : item.content_text.replace(/\s+/g, " ").trim() || "(空内容)";
+            const dims = imgPath ? imgDims[imgPath] : undefined;
 
-              return (
-                <div
-                  key={item.id}
-                  data-item-id={item.id}
-                  onClick={() => setSelectedId(item.id)}
-                  onDoubleClick={() => void handlePaste(item, false)}
-                  className={`p-2.5 rounded-xl border cursor-pointer transition-all ${
-                    selected
-                      ? "bg-gradient-to-r from-emerald-400/14 via-teal-400/10 to-violet-400/14 border-emerald-300/45 shadow-sm"
-                      : "bg-white/[0.025] border-white/[0.05] hover:bg-white/[0.055] hover:border-white/15"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1.5 mb-1">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      {imgPath ? (
-                        <ImageIcon className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                      ) : item.content_type === "html" ? (
-                        <Globe className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-                      ) : item.content_type === "file" ? (
-                        <Folder className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                      ) : looksLikeCode(item.content_text) ? (
-                        <Code2 className="w-3.5 h-3.5 text-violet-300 shrink-0" />
-                      ) : (
-                        <FileText className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                      )}
+            return (
+              <div
+                key={item.id}
+                data-item-id={item.id}
+                onClick={() => setSelectedId(item.id)}
+                onDoubleClick={() => void handlePaste(item, false)}
+                className={`group relative px-3 py-2.5 rounded-[10px] cursor-pointer transition-colors ${
+                  selected
+                    ? "bg-[var(--surface-selected)]"
+                    : "bg-transparent hover:bg-[var(--surface-hover)]"
+                }`}
+              >
+                {/* 选中态左侧柔和薄荷竖条 */}
+                {selected && (
+                  <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-[var(--mint-accent)]" />
+                )}
 
-                      {item.is_pinned && (
-                        <span className="px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-300 text-[10px] font-medium">
-                          置顶
-                        </span>
-                      )}
-                      {item.is_sensitive && settings.mask_sensitive && (
-                        <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 text-[10px] font-medium">
-                          敏感
-                        </span>
-                      )}
-                    </div>
+                <div className="flex items-start gap-2.5">
+                  {/* 内容区：图片显示清晰缩略图与尺寸，文本/链接最多 2 行截断 */}
+                  <div className="flex-1 min-w-0">
+                    {imgPath ? (
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-14 h-10 rounded-lg bg-[var(--surface-subtle)] overflow-hidden flex items-center justify-center shrink-0">
+                          {imgCache[imgPath] ? (
+                            <img
+                              src={imgCache[imgPath]}
+                              alt=""
+                              onLoad={(e) => {
+                                const img = e.currentTarget;
+                                if (!imgDims[imgPath] && img.naturalWidth > 0) {
+                                  setImgDims((prev) => ({
+                                    ...prev,
+                                    [imgPath]: { w: img.naturalWidth, h: img.naturalHeight },
+                                  }));
+                                }
+                              }}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <ImageIcon className="w-4 h-4 text-[var(--ink-muted)]" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[12.5px] font-medium text-[var(--ink-primary)] truncate">
+                            {item.content_text.split("\n")[0] || "图片记录"}
+                          </div>
+                          {dims && (
+                            <div className="text-[10.5px] font-medium text-[var(--lilac-meta)] num-display mt-0.5">
+                              {dims.w} × {dims.h} px
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <p
+                        className={`text-[12.5px] leading-[1.45] line-clamp-2 break-all ${
+                          masked
+                            ? "code-mono text-[var(--ink-muted)]"
+                            : "text-[var(--ink-primary)] font-medium"
+                        }`}
+                      >
+                        {snippet}
+                      </p>
+                    )}
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {item.source_app && (
-                        <span className="px-1.5 py-0.5 rounded bg-violet-400/15 text-violet-200 text-[10px] max-w-[82px] truncate">
-                          {item.source_app}
+                    {/* 底部紧凑元信息行：来源图标 + 来源软件 · 时间 + 丁香紫标签/置顶徽记 */}
+                    <div className="flex items-center justify-between gap-2 mt-1.5 text-[10.5px] text-[var(--ink-muted)]">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <BadgeIcon
+                          className={`w-3 h-3 shrink-0 ${
+                            selected ? "text-[var(--mint-ink)]" : "text-[var(--ink-muted)]"
+                          }`}
+                          strokeWidth={2}
+                        />
+                        <span className="truncate">{item.source_app || "系统剪贴板"}</span>
+                        <span>·</span>
+                        <span className="shrink-0 num-display">
+                          {formatRelativeTime(item.updated_at)}
                         </span>
-                      )}
-                      <span className="text-[10px] text-slate-500">
-                        {formatRelativeTime(item.updated_at)}
-                      </span>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        {item.tags.slice(0, 2).map((t) => (
+                          <span
+                            key={t.id}
+                            className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded-full bg-[var(--lilac-soft)] text-[var(--lilac-ink)] text-[9.5px] font-medium"
+                          >
+                            <span
+                              className="w-1 h-1 rounded-full"
+                              style={{ backgroundColor: t.color }}
+                            />
+                            {t.name}
+                          </span>
+                        ))}
+                        {item.is_pinned && (
+                          <Pin className="w-2.5 h-2.5 text-[var(--lilac-accent)]" strokeWidth={2.3} />
+                        )}
+                      </div>
                     </div>
                   </div>
 
-                  {imgPath ? (
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-14 h-9 rounded-lg bg-black/40 border border-white/10 overflow-hidden flex items-center justify-center shrink-0">
-                        {imgCache[imgPath] ? (
-                          <img
-                            src={imgCache[imgPath]}
-                            alt=""
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <ImageIcon className="w-4 h-4 text-slate-600" />
-                        )}
-                      </div>
-                      <div className="text-xs text-slate-200 truncate">
-                        {item.content_text.split("\n")[0] || "图片记录"}
-                      </div>
-                    </div>
-                  ) : (
-                    <p
-                      className={`text-xs line-clamp-2 break-all leading-relaxed ${
-                        masked ? "font-mono text-slate-400" : "text-slate-200"
-                      }`}
-                    >
-                      {snippet}
-                    </p>
-                  )}
-
-                  {item.tags.length > 0 && (
-                    <div className="flex items-center gap-1 mt-1.5 flex-wrap">
-                      {item.tags.slice(0, 4).map((t) => (
-                        <span
-                          key={t.id}
-                          className="px-1.5 py-0.2 rounded-md text-[10px] border"
-                          style={{
-                            color: t.color,
-                            borderColor: `${t.color}66`,
-                            backgroundColor: `${t.color}18`,
-                          }}
-                        >
-                          {t.name}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+                  {/* 右侧按需预览小图标（悬停或选中时浮现，丁香紫点缀） */}
+                  <motion.button
+                    whileTap={{ scale: 0.97 }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedId(item.id);
+                      setPreviewOpen(true);
+                    }}
+                    title="预览详情 (Space)"
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition cursor-pointer ${
+                      selected
+                        ? "opacity-95 text-[var(--lilac-accent)] hover:text-[var(--lilac-meta)] hover:bg-[var(--lilac-soft)]"
+                        : "opacity-0 group-hover:opacity-90 text-[var(--ink-muted)] hover:text-[var(--lilac-meta)] hover:bg-[var(--lilac-soft)]"
+                    }`}
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  </motion.button>
                 </div>
-              );
-            })
-          )}
-        </div>
+              </div>
+            );
+          })
+        )}
+      </div>
 
-        {/* 右侧详情预览区 (7 cols) */}
-        <div className="col-span-7 glass-panel rounded-xl p-3 flex flex-col min-h-0 gap-2.5">
-          {!selectedItem ? (
-            <div className="flex-1 flex items-center justify-center text-slate-500 text-xs">
-              选择左侧任意一条剪贴板记录以预览
-            </div>
-          ) : (
-            <>
-              <div className="flex items-center justify-between gap-1.5 flex-wrap shrink-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <button
-                    onClick={() => void handlePaste(selectedItem, false)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs mint-lilac-btn cursor-pointer"
+      {/* 底部极简快捷键提示 */}
+      <footer className="flex items-center justify-between text-[10.5px] text-[var(--ink-muted)] px-1 pt-1 shrink-0">
+        <span>↑↓ 选择 · Space 预览 · Enter 粘贴</span>
+        <span className="num-display">共 {items.length} 条</span>
+      </footer>
+
+      {/* 按需毛玻璃浮层预览 Modal（Space / 点击预览图标触发，Esc / Space 关闭） */}
+      <AnimatePresence>
+        {previewOpen && selectedItem && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.14 }}
+            onClick={() => setPreviewOpen(false)}
+            className="absolute inset-0 z-40 bg-black/20 backdrop-blur-[3px] flex items-center justify-center p-3"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 8 }}
+              transition={{ type: "spring", stiffness: 320, damping: 28 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-h-[86%] rounded-2xl preview-popover flex flex-col overflow-hidden"
+            >
+              {/* 浮层顶栏：主操作「粘贴」+ 无边框纯图标次要操作 */}
+              <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-[var(--border-subtle)] shrink-0">
+                <motion.button
+                  whileTap={{ scale: 0.96 }}
+                  onClick={() => void handlePaste(selectedItem, false)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs misa-btn cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>粘贴 (Enter)</span>
+                </motion.button>
+
+                <div className="flex items-center gap-0.5">
+                  <motion.button
+                    whileTap={{ scale: 0.96 }}
+                    onClick={() => void handleCopyOnly(selectedItem)}
+                    title="仅复制 (Shift+Enter)"
+                    className="icon-ghost-btn"
                   >
                     <Copy className="w-3.5 h-3.5" />
-                    <span>粘贴 (Enter)</span>
-                  </button>
+                  </motion.button>
 
-                  <button
-                    onClick={() => void handleCopyOnly(selectedItem)}
-                    className="px-2.5 py-1.5 rounded-lg text-xs bg-white/[0.06] hover:bg-white/[0.11] border border-white/10 text-slate-200 cursor-pointer"
-                    title="仅复制到剪贴板，不隐藏窗口 (Shift+Enter)"
-                  >
-                    仅复制
-                  </button>
-
-                  <button
+                  <motion.button
+                    whileTap={{ scale: 0.96 }}
                     onClick={() => void handlePaste(selectedItem, true)}
-                    className="px-2.5 py-1.5 rounded-lg text-xs bg-white/[0.06] hover:bg-white/[0.11] border border-white/10 text-slate-200 cursor-pointer"
-                    title="纯文本无格式粘贴 (Alt+Shift+V)"
+                    title="纯文本粘贴 (Alt+Shift+V)"
+                    className="icon-ghost-btn"
                   >
-                    纯文本
-                  </button>
+                    <FileText className="w-3.5 h-3.5" />
+                  </motion.button>
 
-                  <button
+                  <motion.button
+                    whileTap={{ scale: 0.96 }}
                     onClick={() => void handleTogglePin(selectedItem)}
-                    className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs border transition cursor-pointer ${
+                    title={selectedItem.is_pinned ? "取消置顶 (Ctrl+P)" : "置顶保护 (Ctrl+P)"}
+                    className={`icon-ghost-btn ${
                       selectedItem.is_pinned
-                        ? "bg-amber-400/20 border-amber-300/50 text-amber-200"
-                        : "bg-white/[0.05] border-white/10 text-slate-300 hover:bg-white/10"
+                        ? "!text-[var(--lilac-ink)] !bg-[var(--lilac-soft)]"
+                        : ""
                     }`}
                   >
                     <Pin className="w-3.5 h-3.5" />
-                    <span>{selectedItem.is_pinned ? "已置顶" : "置顶"}</span>
-                  </button>
+                  </motion.button>
 
                   <div className="relative">
-                    <button
+                    <motion.button
+                      whileTap={{ scale: 0.96 }}
                       onClick={() => setTagMenuOpen((v) => !v)}
-                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs bg-white/[0.05] hover:bg-white/10 border border-white/10 text-slate-300 cursor-pointer"
+                      title="管理标签"
+                      className={`icon-ghost-btn ${
+                        selectedItem.tags.length > 0 ? "!text-[var(--lilac-ink)]" : ""
+                      }`}
                     >
                       <Tag className="w-3.5 h-3.5" />
-                      <span>标签</span>
-                    </button>
-                    {tagMenuOpen && (
-                      <div className="absolute left-0 top-9 z-30 w-44 p-1.5 rounded-xl bg-[#161a24] border border-white/15 shadow-2xl space-y-0.5">
-                        {tags.map((t) => {
-                          const has = selectedItem.tags.some((st) => st.id === t.id);
-                          return (
-                            <button
-                              key={t.id}
-                              onClick={() => void handleToggleTagOnItem(selectedItem.id, t.id)}
-                              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs hover:bg-white/[0.08] cursor-pointer"
-                            >
-                              <span className="flex items-center gap-2" style={{ color: t.color }}>
-                                <span
-                                  className="w-2 h-2 rounded-full"
-                                  style={{ backgroundColor: t.color }}
-                                />
-                                {t.name}
-                              </span>
-                              {has && <Check className="w-3.5 h-3.5 text-emerald-300" />}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
+                    </motion.button>
+                    <AnimatePresence>
+                      {tagMenuOpen && (
+                        <motion.div
+                          initial={{ opacity: 0, y: 4, scale: 0.96 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0, y: 3, scale: 0.96 }}
+                          transition={{ type: "spring", stiffness: 320, damping: 28 }}
+                          className="absolute right-0 top-8 z-50 w-40 p-1.5 rounded-xl preview-popover space-y-0.5"
+                        >
+                          {tags.map((t) => {
+                            const has = selectedItem.tags.some((st) => st.id === t.id);
+                            return (
+                              <button
+                                key={t.id}
+                                onClick={() => void handleToggleTagOnItem(selectedItem.id, t.id)}
+                                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+                              >
+                                <span className="flex items-center gap-2">
+                                  <span
+                                    className="w-2 h-2 rounded-full"
+                                    style={{ backgroundColor: t.color }}
+                                  />
+                                  {t.name}
+                                </span>
+                                {has && <Check className="w-3.5 h-3.5 text-[var(--mint-accent)]" />}
+                              </button>
+                            );
+                          })}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
 
                   {selectedImgPath && (
-                    <button
+                    <motion.button
+                      whileTap={{ scale: 0.96 }}
                       onClick={() => void handlePinToDesktop(selectedItem)}
-                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs bg-emerald-400/20 hover:bg-emerald-400/30 border border-emerald-300/45 text-emerald-200 font-medium cursor-pointer"
+                      title="钉在桌面（滚轮缩放 · Shift+滚轮透明度）"
+                      className="icon-ghost-btn hover:!text-[var(--mint-ink)] hover:!bg-[var(--mint-soft)]"
                     >
-                      <Pin className="w-3.5 h-3.5" />
-                      <span>钉在桌面</span>
-                    </button>
+                      <Sparkles className="w-3.5 h-3.5" />
+                    </motion.button>
                   )}
 
                   {selectedItem.is_sensitive && settings.mask_sensitive && (
-                    <button
+                    <motion.button
+                      whileTap={{ scale: 0.96 }}
                       onClick={() =>
                         setRevealedIds((prev) => {
                           const next = new Set(prev);
@@ -714,94 +827,93 @@ export function ClipboardView({
                           return next;
                         })
                       }
-                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-rose-200 cursor-pointer"
+                      title={isSelectedLocked ? "显示明文" : "隐藏密钥"}
+                      className="icon-ghost-btn"
                     >
-                      {isSelectedLocked ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                      <span>{isSelectedLocked ? "查看明文" : "隐藏"}</span>
-                    </button>
+                      {isSelectedLocked ? (
+                        <Eye className="w-3.5 h-3.5" />
+                      ) : (
+                        <EyeOff className="w-3.5 h-3.5" />
+                      )}
+                    </motion.button>
                   )}
 
                   {selectedItem.content_type === "html" && selectedItem.html_content && (
-                    <button
+                    <motion.button
+                      whileTap={{ scale: 0.96 }}
                       onClick={() => setRenderRichHtml((v) => !v)}
-                      className={`px-2 py-1.5 rounded-lg text-xs border cursor-pointer ${
-                        renderRichHtml
-                          ? "bg-sky-400/20 border-sky-300/40 text-sky-200"
-                          : "bg-white/[0.05] border-white/10 text-slate-300"
+                      title={renderRichHtml ? "切换纯文本" : "切换富文本"}
+                      className={`icon-ghost-btn ${
+                        renderRichHtml ? "!text-[var(--mint-ink)] !bg-[var(--mint-soft)]" : ""
                       }`}
                     >
-                      {renderRichHtml ? "原文" : "富文本"}
-                    </button>
+                      <Globe className="w-3.5 h-3.5" />
+                    </motion.button>
                   )}
+
+                  <motion.button
+                    whileTap={{ scale: 0.96 }}
+                    onClick={() => void handleDelete(selectedItem)}
+                    disabled={selectedItem.is_pinned}
+                    title={selectedItem.is_pinned ? "置顶记录受保护" : "删除 (Delete)"}
+                    className="icon-ghost-btn hover:!text-rose-500 hover:!bg-rose-500/12"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </motion.button>
+
+                  <motion.button
+                    whileTap={{ scale: 0.96 }}
+                    onClick={() => setPreviewOpen(false)}
+                    title="关闭预览 (Space / Esc)"
+                    className="icon-ghost-btn"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </motion.button>
                 </div>
-
-                <button
-                  onClick={() => void handleDelete(selectedItem)}
-                  disabled={selectedItem.is_pinned}
-                  title={selectedItem.is_pinned ? "置顶记录受保护" : "删除 (Delete)"}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-rose-500/15 disabled:opacity-30 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
               </div>
 
-              <div className="flex items-center gap-3 text-[11px] text-slate-400 shrink-0">
-                <span>来源：{selectedItem.source_app || "未知应用"}</span>
-                <span>·</span>
-                <span>{formatRelativeTime(selectedItem.updated_at)}</span>
-                <span>·</span>
-                <span>使用 {selectedItem.use_count} 次</span>
-                {selectedItem.content_type !== "image" && (
-                  <>
-                    <span>·</span>
-                    <span>{selectedItem.content_text.length} 字符</span>
-                  </>
-                )}
-              </div>
-
-              <div className="flex-1 min-h-0 rounded-xl bg-black/30 border border-white/[0.06] overflow-auto p-3 select-text">
+              {/* 浮层完整内容区 */}
+              <div className="flex-1 min-h-[160px] overflow-auto p-4 select-text">
                 {isSelectedLocked ? (
-                  <div className="h-full flex flex-col items-center justify-center gap-3 text-center">
-                    <div className="text-rose-300 text-xs font-medium">
-                      检测到敏感凭证（API Key / Token），已默认打码保护
+                  <div
+                    onClick={() =>
+                      setRevealedIds((prev) => new Set(prev).add(selectedItem.id))
+                    }
+                    className="min-h-[160px] rounded-xl privacy-film flex flex-col items-center justify-center gap-2.5 text-center cursor-pointer p-5 select-none"
+                  >
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--surface-card)] text-xs font-medium text-[var(--ink-primary)] shadow-xs">
+                      <Eye className="w-3.5 h-3.5 text-[var(--mint-accent)]" />
+                      <span>点击揭开防窥膜查看明文</span>
                     </div>
-                    <div className="font-mono text-sm text-slate-400 bg-white/[0.04] px-3 py-1.5 rounded-lg">
+                    <div className="code-mono text-xs text-[var(--ink-secondary)]">
                       {maskSensitive(selectedItem.content_text)}
                     </div>
-                    <button
-                      onClick={() =>
-                        setRevealedIds((prev) => new Set(prev).add(selectedItem.id))
-                      }
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs bg-white/10 hover:bg-white/15 text-slate-100 cursor-pointer"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>点击临时查看明文</span>
-                    </button>
                   </div>
                 ) : selectedImgPath ? (
-                  <div className="h-full flex flex-col items-center justify-between gap-3">
-                    <div className="flex-1 min-h-0 w-full flex items-center justify-center">
+                  <div className="flex flex-col items-center gap-3">
+                    <div className="w-full max-h-[340px] flex items-center justify-center bg-[var(--surface-subtle)] rounded-xl p-2">
                       {imgCache[selectedImgPath] ? (
                         <img
                           src={imgCache[selectedImgPath]}
                           alt="preview"
-                          className="max-w-full max-h-full object-contain rounded-lg shadow-lg"
+                          className="max-w-full max-h-[320px] object-contain rounded-lg"
                         />
                       ) : (
-                        <span className="text-xs text-slate-500">正在加载图片预览…</span>
+                        <span className="text-xs text-[var(--ink-muted)]">正在加载高清预览…</span>
                       )}
                     </div>
-                    <div className="w-full flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
-                      <span className="text-[11px] text-slate-400 truncate">
+                    <div className="w-full flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-[var(--ink-muted)] truncate">
                         {selectedItem.content_text}
                       </span>
-                      <button
+                      <motion.button
+                        whileTap={{ scale: 0.96 }}
                         onClick={() => void handlePinToDesktop(selectedItem)}
-                        className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs bg-emerald-400/20 hover:bg-emerald-400/30 border border-emerald-300/45 text-emerald-200 font-medium cursor-pointer"
+                        className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium soft-pill-btn cursor-pointer"
                       >
-                        <Pin className="w-3.5 h-3.5" />
-                        <span>钉在桌面（滚轮缩放 · Shift+滚轮透明度 · 双击关闭）</span>
-                      </button>
+                        <Pin className="w-3 h-3 text-[var(--mint-ink)]" />
+                        <span>钉在桌面</span>
+                      </motion.button>
                     </div>
                   </div>
                 ) : selectedItem.content_type === "file" ? (
@@ -812,49 +924,66 @@ export function ClipboardView({
                       .map((p, idx) => (
                         <div
                           key={idx}
-                          className="px-3 py-2 rounded-lg bg-white/[0.04] border border-white/[0.06] text-xs font-mono text-slate-200 break-all"
+                          className="px-3 py-2 rounded-lg bg-[var(--surface-code)] text-xs code-mono text-[var(--ink-primary)] break-all"
                         >
                           {p}
                         </div>
                       ))}
-                    <button
+                    <motion.button
+                      whileTap={{ scale: 0.96 }}
                       onClick={() => void api.revealInExplorer(selectedItem.file_path)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs bg-white/[0.07] hover:bg-white/[0.12] text-emerald-200 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium soft-pill-btn cursor-pointer"
                     >
-                      <FolderOpen className="w-3.5 h-3.5" />
+                      <FolderOpen className="w-3.5 h-3.5 text-[var(--mint-ink)]" />
                       <span>在资源管理器中定位</span>
-                    </button>
+                    </motion.button>
                   </div>
                 ) : selectedItem.content_type === "html" && renderRichHtml ? (
                   <div
-                    className="prose prose-invert prose-sm max-w-none text-xs"
+                    className="prose prose-sm max-w-none text-xs text-[var(--ink-primary)]"
                     dangerouslySetInnerHTML={{ __html: selectedItem.html_content }}
                   />
-                ) : looksLikeCode(selectedItem.content_text) ? (
+                ) : looksLikeCode(selectedItem.content_text) || looksLikeUrl(selectedItem.content_text) ? (
                   <pre
-                    className="text-xs font-mono leading-relaxed whitespace-pre-wrap break-words text-slate-200"
-                    dangerouslySetInnerHTML={{
-                      __html: highlightCodeHtml(selectedItem.content_text),
-                    }}
-                  />
+                    className="code-mono text-[12px] leading-relaxed whitespace-pre-wrap break-all text-[var(--ink-primary)] bg-[var(--surface-code)] rounded-xl p-3.5"
+                    dangerouslySetInnerHTML={
+                      looksLikeCode(selectedItem.content_text)
+                        ? { __html: highlightCodeHtml(selectedItem.content_text) }
+                        : undefined
+                    }
+                  >
+                    {looksLikeCode(selectedItem.content_text) ? undefined : selectedItem.content_text}
+                  </pre>
                 ) : (
-                  <pre className="text-xs font-sans leading-relaxed whitespace-pre-wrap break-words text-slate-200">
+                  <pre className="text-[13px] font-sans leading-relaxed whitespace-pre-wrap break-words text-[var(--ink-primary)]">
                     {selectedItem.content_text}
                   </pre>
                 )}
               </div>
-            </>
-          )}
-        </div>
-      </div>
 
-      {/* 底部快捷键提示条 */}
-      <footer className="flex items-center justify-between text-[11px] text-slate-500 px-1 shrink-0">
-        <span>
-          ↑↓ 选择 · Enter 自动粘贴并隐藏 · Shift+Enter 仅复制 · Alt+Shift+V 纯文本 · Ctrl+P 置顶 · Del 删除 · {settings.hotkey_clipboard || "Alt+V"} 随时呼出
-        </span>
-        <span>共 {items.length} 条</span>
-      </footer>
+              {/* 浮层底部元信息 */}
+              <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-t border-[var(--border-subtle)] text-[10.5px] text-[var(--ink-muted)] shrink-0 num-display">
+                <div className="flex items-center gap-1.5 truncate">
+                  <span className="font-medium text-[var(--ink-secondary)]">
+                    {selectedItem.source_app || "系统剪贴板"}
+                  </span>
+                  <span>·</span>
+                  <span>{formatRelativeTime(selectedItem.updated_at)}</span>
+                  <span>·</span>
+                  <span>粘贴 {selectedItem.use_count} 次</span>
+                  {selectedItem.content_type !== "image" && (
+                    <>
+                      <span>·</span>
+                      <span>{selectedItem.content_text.length} 字符</span>
+                    </>
+                  )}
+                </div>
+                <span className="shrink-0">Space / Esc 关闭</span>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

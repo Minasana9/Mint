@@ -87,25 +87,25 @@ export function PinImageView({ itemId }: PinImageViewProps) {
       onDoubleClick={() => void getCurrentWindow().close()}
       onWheel={handleWheel}
       style={{ opacity }}
-      className="relative w-screen h-screen bg-transparent overflow-hidden select-none cursor-grab active:cursor-grabbing group"
+      className="relative w-screen h-screen bg-transparent overflow-hidden select-none cursor-grab active:cursor-grabbing group p-1"
     >
-      <div className="w-full h-full p-0.5 rounded-lg border-2 border-emerald-300/60 group-hover:border-emerald-300 transition-colors bg-black/20">
+      <div className="w-full h-full p-0.5 rounded-xl border border-[#CBD5E1] group-hover:border-[#10B981] transition-colors bg-white/80 shadow-lg">
         {dataUrl ? (
           <img
             src={dataUrl}
             alt="pinned"
             draggable={false}
-            className="w-full h-full object-contain rounded-md pointer-events-none"
+            className="w-full h-full object-contain rounded-lg pointer-events-none"
           />
         ) : (
-          <div className="w-full h-full flex items-center justify-center text-xs text-slate-300">
+          <div className="w-full h-full flex items-center justify-center text-xs font-medium text-[#64748B]">
             加载贴图中…
           </div>
         )}
       </div>
 
       {hud && (
-        <div className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-slate-950/85 border border-emerald-300/40 text-[11px] font-medium text-emerald-200 pointer-events-none shadow-lg">
+        <div className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-[#1F2329]/90 text-[11px] font-medium text-white pointer-events-none shadow-md">
           {hud}
         </div>
       )}

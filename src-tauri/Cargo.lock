@@ -2250,7 +2250,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "mint"
+name = "mintlilac"
 version = "1.0.0"
 dependencies = [
  "base64 0.22.1",

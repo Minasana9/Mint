@@ -103,24 +103,24 @@ function escapeHtml(raw: string): string {
     .replace(/"/g, "&quot;");
 }
 
-/** 轻量零依赖代码高亮，确保大列表切换毫秒级零卡顿 */
+/** 适配清透浅色卡片的柔和语法着色 */
 export function highlightCodeHtml(text: string): string {
   const escaped = escapeHtml(text);
   return escaped
     .replace(
       /(\/\/[^\n]*|#[^\n]*)/g,
-      '<span class="text-slate-500 italic">$1</span>',
+      '<span class="text-slate-400 italic">$1</span>',
     )
     .replace(
       /(&quot;(?:[^&]|&(?!quot;))*?&quot;|'(?:[^'\\]|\\.)*')/g,
-      '<span class="text-emerald-300">$1</span>',
+      '<span class="text-teal-600">$1</span>',
     )
     .replace(
       /\b(const|let|var|function|return|async|await|import|export|from|type|interface|class|def|fn|pub|struct|impl|enum|match|if|else|for|while|in|try|catch|true|false|null|None|SELECT|FROM|WHERE|INSERT|UPDATE|DELETE|CREATE|TABLE)\b/g,
-      '<span class="text-violet-300 font-medium">$1</span>',
+      '<span class="text-violet-600 font-semibold">$1</span>',
     )
     .replace(
       /\b(\d+(?:\.\d+)?)\b/g,
-      '<span class="text-amber-300">$1</span>',
+      '<span class="text-amber-600 font-medium">$1</span>',
     );
 }

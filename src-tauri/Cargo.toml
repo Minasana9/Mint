@@ -1,12 +1,12 @@
 [package]
-name = "mint"
+name = "mintlilac"
 version = "1.0.0"
-description = "Mint — 个人桌面效率与代理监控中心（Tauri v2）"
-authors = ["Mint"]
+description = "MintLilac — 个人桌面效率与代理监控中心（Tauri v2）"
+authors = ["MintLilac"]
 edition = "2021"
 
 [lib]
-name = "mint_lib"
+name = "mintlilac_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
