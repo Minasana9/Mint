@@ -1,0 +1,25 @@
+# Dependencies & Build
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Rust / Tauri
+src-tauri/target/
+src-tauri/gen/
+
+# Runtime local data
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Legacy Python venv if still present
+.venv/
+__pycache__/
+
+# OS & IDE
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

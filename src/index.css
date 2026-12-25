@@ -1,0 +1,92 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: "Microsoft YaHei UI", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+    user-select: none;
+  }
+}
+
+/* Mint & Lilac 主题暗色玻璃质感 */
+.glass-window {
+  background: rgba(15, 17, 23, 0.84);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.glass-panel {
+  background: rgba(23, 27, 38, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.glass-card {
+  background: rgba(28, 33, 47, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  transition: all 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.glass-card:hover {
+  background: rgba(36, 42, 60, 0.78);
+  border-color: rgba(196, 181, 253, 0.26);
+}
+
+.mint-lilac-gradient {
+  background: linear-gradient(135deg, #6ee7b7 0%, #c4b5fd 100%);
+}
+
+.mint-lilac-btn {
+  background: linear-gradient(135deg, rgba(110, 231, 183, 0.92) 0%, rgba(167, 139, 250, 0.95) 100%);
+  color: #0b0e14;
+  font-weight: 600;
+  transition: filter 140ms ease, transform 120ms ease;
+}
+
+.mint-lilac-btn:hover {
+  filter: brightness(1.08);
+}
+
+.mint-lilac-btn:active {
+  transform: scale(0.98);
+}
+
+/* 极细自定义滚动条 */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.22);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(196, 181, 253, 0.42);
+}
+
+/* 轻微切页动画 */
+@keyframes fadeSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in {
+  animation: fadeSlideIn 160ms ease-out;
+}
