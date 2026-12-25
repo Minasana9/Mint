@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "MintLilac default desktop capabilities",
+  "description": "Mint default desktop capabilities",
   "windows": ["main", "pin-*", "shelf-drawer"],
   "permissions": [
     "core:default",

@@ -166,7 +166,7 @@ mod imp {
                 | "Progman"
                 | "WorkerW"
                 | "Xaml_WindowedPopupClass"
-                | "MintLilacClipboardListenerClass"
+                | "MintClipboardListenerClass"
         ) {
             return false;
         }
@@ -950,7 +950,7 @@ mod imp {
 
         std::thread::spawn(|| unsafe {
             let hinstance = GetModuleHandleW(None).unwrap_or_default();
-            let class_name = w!("MintLilacClipboardListenerClass");
+            let class_name = w!("MintClipboardListenerClass");
             let wc = WNDCLASSW {
                 lpfnWndProc: Some(clipboard_wnd_proc),
                 hInstance: hinstance.into(),

@@ -175,7 +175,7 @@ async fn open_pin_window(app: AppHandle, state: State<'_, AppState>, item_id: i6
     let label = format!("pin-{item_id}-{}", chrono::Utc::now().timestamp_millis() % 100_000);
     let url = WebviewUrl::App("index.html".into());
     WebviewWindowBuilder::new(&app, label, url)
-        .title("MintLilac 桌面贴图")
+        .title("Mint 桌面贴图")
         .inner_size(w + 6.0, h + 6.0)
         .decorations(false)
         .transparent(true)
@@ -283,7 +283,7 @@ async fn open_shelf_drawer(app: AppHandle) -> Result<(), String> {
 
     let url = WebviewUrl::App("index.html".into());
     let drawer = WebviewWindowBuilder::new(&app, "shelf-drawer", url)
-        .title("MintLilac 文件暂存抽屉")
+        .title("Mint 文件暂存抽屉")
         .inner_size(320.0, 440.0)
         .min_inner_size(280.0, 300.0)
         .decorations(false)
@@ -455,7 +455,7 @@ fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
 
 #[tauri::command]
 fn get_db_path(state: State<'_, AppState>) -> String {
-    state.db.data_dir.join("mintlilac.db").to_string_lossy().to_string()
+    state.db.data_dir.join("mint.db").to_string_lossy().to_string()
 }
 
 #[tauri::command]
@@ -602,7 +602,7 @@ fn check_and_notify_expiries(app: &AppHandle, db: &Database, notify_system: bool
         let _ = app
             .notification()
             .builder()
-            .title("MintLilac 代理到期提醒")
+            .title("Mint 代理到期提醒")
             .body(summary)
             .show();
     }
@@ -610,7 +610,13 @@ fn check_and_notify_expiries(app: &AppHandle, db: &Database, notify_system: bool
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let db = Arc::new(Database::open().expect("无法初始化 MintLilac SQLite 数据库"));
+    let db = Arc::new(Database::open().expect("无法初始化 Mint SQLite 数据库"));
+
+    // 将 WebView2 用户数据目录隔离到 exe 同级 data/webview2，
+    // 彻底避免在不同目录运行便携版 exe 时触发 Windows WebView2 0x800700AA (资源在使用中) 崩溃
+    let wv2_dir = db.data_dir.join("webview2");
+    let _ = std::fs::create_dir_all(&wv2_dir);
+    std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &wv2_dir);
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -634,7 +640,7 @@ pub fn run() {
                 }
             }
 
-            let i_show = MenuItem::with_id(app, "show", "打开 MintLilac", true, None::<&str>)?;
+            let i_show = MenuItem::with_id(app, "show", "打开 Mint", true, None::<&str>)?;
             let i_clip = MenuItem::with_id(app, "clipboard", "超级剪贴板", true, None::<&str>)?;
             let i_shelf = MenuItem::with_id(app, "shelf", "文件暂存架", true, None::<&str>)?;
             let i_drawer = MenuItem::with_id(app, "shelf_drawer", "弹出悬浮文件抽屉", true, None::<&str>)?;
@@ -643,14 +649,14 @@ pub fn run() {
             let i_close_pins =
                 MenuItem::with_id(app, "close_pins", "关闭所有桌面贴图", true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
-            let i_quit = MenuItem::with_id(app, "quit", "退出 MintLilac", true, None::<&str>)?;
+            let i_quit = MenuItem::with_id(app, "quit", "退出 Mint", true, None::<&str>)?;
             let tray_menu = Menu::with_items(
                 app,
                 &[&i_show, &i_clip, &i_shelf, &i_drawer, &i_mon, &i_set, &i_close_pins, &sep, &i_quit],
             )?;
 
             let mut tray_builder = TrayIconBuilder::with_id("main-tray")
-                .tooltip("MintLilac — 效率与代理监控中心")
+                .tooltip("Mint — 效率与代理监控中心")
                 .menu(&tray_menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app_h, event| match event.id.as_ref() {
@@ -754,5 +760,5 @@ pub fn run() {
             save_settings,
         ])
         .run(tauri::generate_context!())
-        .expect("运行 MintLilac Tauri 应用失败");
+        .expect("运行 Mint Tauri 应用失败");
 }

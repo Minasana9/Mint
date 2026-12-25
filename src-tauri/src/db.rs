@@ -212,7 +212,13 @@ impl Database {
         let images_dir = data_dir.join("clipboard_images");
         fs::create_dir_all(&images_dir).map_err(|e| format!("创建数据目录失败: {e}"))?;
 
-        let db_path = data_dir.join("mintlilac.db");
+        let db_path = data_dir.join("mint.db");
+        let legacy_db_path = data_dir.join("mintlilac.db");
+        if !db_path.exists() && legacy_db_path.exists() {
+            let _ = fs::rename(&legacy_db_path, &db_path);
+            let _ = fs::rename(data_dir.join("mintlilac.db-wal"), data_dir.join("mint.db-wal"));
+            let _ = fs::rename(data_dir.join("mintlilac.db-shm"), data_dir.join("mint.db-shm"));
+        }
         let conn = Connection::open(&db_path).map_err(|e| format!("打开数据库失败: {e}"))?;
         conn.execute_batch(
             "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;",

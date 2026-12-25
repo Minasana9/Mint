@@ -57,7 +57,7 @@ export function SettingsView({
         <label className="flex items-center justify-between cursor-pointer">
           <div>
             <div className="text-xs font-medium text-slate-100">Windows 开机自启</div>
-            <div className="text-[11px] text-slate-400">登录系统后自动在托盘后台启动 MintLilac</div>
+            <div className="text-[11px] text-slate-400">登录系统后自动在托盘后台启动 Mint</div>
           </div>
           <input
             type="checkbox"
@@ -182,7 +182,7 @@ export function SettingsView({
       <div className="flex items-center justify-between pt-1">
         <div className="flex items-center gap-1.5 text-[11px] text-slate-500 truncate max-w-[65%]">
           <Database className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">本地数据库：{dbPath || "data/mintlilac.db"}</span>
+          <span className="truncate">本地数据库：{dbPath || "data/mint.db"}</span>
         </div>
 
         <button

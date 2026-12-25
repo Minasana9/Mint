@@ -58,7 +58,7 @@ export function TitleBar({
         </div>
         <div data-tauri-drag-region className="flex items-baseline gap-2">
           <span className="font-bold text-sm tracking-wide bg-gradient-to-r from-emerald-300 via-teal-200 to-violet-300 bg-clip-text text-transparent">
-            MintLilac
+            Mint
           </span>
           <span className="text-[11px] text-slate-400/80 hidden md:inline">
             {hotkeyLabel || "Alt+V"}

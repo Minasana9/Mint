@@ -451,7 +451,7 @@ export function FileShelfView({
       {isDragOver && (
         <div className="pointer-events-none absolute inset-4 rounded-2xl bg-emerald-400/12 border-2 border-emerald-300 flex items-center justify-center backdrop-blur-[2px]">
           <div className="px-5 py-3 rounded-xl bg-slate-950/90 border border-emerald-300/50 text-sm font-semibold text-emerald-200 shadow-2xl">
-            松开鼠标，立即存入 MintLilac 文件暂存架
+            松开鼠标，立即存入 Mint 文件暂存架
           </div>
         </div>
       )}
