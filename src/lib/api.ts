@@ -6,7 +6,7 @@ import type {
   ExpiryAlert,
   ScanLocalProxiesResult,
   ScannedProxyCandidate,
-  ScreenTimeDashboard,
+  ShelfItem,
   SubscriptionInput,
   SubscriptionItem,
   SyncLocalProxiesResult,
@@ -85,17 +85,17 @@ export const api = {
   setProxyConfigPath: (path: string) =>
     invoke<void>("set_proxy_config_path", { path }),
 
-  // Screen Time & Focus Radar
-  getScreenTimeDashboard: (date?: string | null) =>
-    invoke<ScreenTimeDashboard>("get_screen_time_dashboard", { date: date ?? null }),
-  recordFocusSession: (durationSec: number, mode: string, label: string) =>
-    invoke<void>("record_focus_session", { durationSec, mode, label }),
-  clearScreenTimeForDate: (date: string) =>
-    invoke<void>("clear_screen_time_for_date", { date }),
-  setTrayFocusStatus: (text: string | null) =>
-    invoke<void>("set_tray_focus_status", { text }),
-  notifyFocusDone: (durationSec: number, label: string) =>
-    invoke<void>("notify_focus_done", { durationSec, label }),
+  // File Shelf
+  listShelfItems: () => invoke<ShelfItem[]>("list_shelf_items"),
+  addShelfFiles: (paths: string[]) =>
+    invoke<ShelfItem[]>("add_shelf_files", { paths }),
+  removeShelfItem: (id: number) => invoke<void>("remove_shelf_item", { id }),
+  clearShelfItems: () => invoke<number>("clear_shelf_items"),
+  copyFilesToClipboard: (paths: string[]) =>
+    invoke<void>("copy_files_to_clipboard", { paths }),
+  startFileDrag: (paths: string[]) =>
+    invoke<void>("start_file_drag", { paths }),
+  openShelfDrawer: () => invoke<void>("open_shelf_drawer"),
 
   // Settings
   getSettings: () => invoke<AppSettings>("get_settings"),

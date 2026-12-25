@@ -1,31 +1,29 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  Activity,
   ClipboardList,
+  Inbox,
   Minus,
   Radar,
   Settings,
   Sparkles,
-  Timer,
   X,
 } from "lucide-react";
-import { formatClock } from "../lib/format";
-import type { ActiveTab, FocusTimerState } from "../types";
+import type { ActiveTab } from "../types";
 
 interface TitleBarProps {
   activeTab: ActiveTab;
   onTabChange: (tab: ActiveTab) => void;
   alertCount: number;
+  shelfCount: number;
   hotkeyLabel: string;
-  focusTimer: FocusTimerState;
 }
 
 export function TitleBar({
   activeTab,
   onTabChange,
   alertCount,
+  shelfCount,
   hotkeyLabel,
-  focusTimer,
 }: TitleBarProps) {
   const handleMinimize = () => {
     void getCurrentWindow().minimize();
@@ -35,17 +33,18 @@ export function TitleBar({
     void getCurrentWindow().hide();
   };
 
-  const tabs: { id: ActiveTab; label: string; icon: typeof ClipboardList; badge?: number }[] = [
+  const tabs: {
+    id: ActiveTab;
+    label: string;
+    icon: typeof ClipboardList;
+    badge?: number;
+    badgeTone?: "danger" | "mint";
+  }[] = [
     { id: "clipboard", label: "超级剪贴板", icon: ClipboardList },
-    { id: "monitor", label: "代理监控", icon: Radar, badge: alertCount },
-    { id: "screentime", label: "屏幕时间", icon: Activity },
+    { id: "shelf", label: "文件暂存架", icon: Inbox, badge: shelfCount, badgeTone: "mint" },
+    { id: "monitor", label: "代理监控", icon: Radar, badge: alertCount, badgeTone: "danger" },
     { id: "settings", label: "设置", icon: Settings },
   ];
-
-  const liveFocusClock =
-    focusTimer.mode === "countdown"
-      ? formatClock(focusTimer.remainingSec)
-      : formatClock(focusTimer.elapsedSec);
 
   return (
     <header
@@ -85,7 +84,13 @@ export function TitleBar({
               <Icon className="w-3.5 h-3.5" />
               <span>{tab.label}</span>
               {tab.badge !== undefined && tab.badge > 0 && (
-                <span className="ml-0.5 flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-[10px] font-bold text-white shadow-sm shadow-rose-500/50">
+                <span
+                  className={`ml-0.5 flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full text-[10px] font-bold ${
+                    tab.badgeTone === "danger"
+                      ? "bg-rose-500 text-white shadow-sm shadow-rose-500/50"
+                      : "bg-emerald-400/25 text-emerald-200 border border-emerald-300/40"
+                  }`}
+                >
                   {tab.badge}
                 </span>
               )}
@@ -94,19 +99,8 @@ export function TitleBar({
         })}
       </nav>
 
-      {/* 右侧专注运行胶囊 + 最小化/收起到托盘 */}
-      <div className="flex items-center gap-1.5">
-        {focusTimer.running && activeTab !== "screentime" && (
-          <button
-            onClick={() => onTabChange("screentime")}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-400/18 border border-emerald-300/40 text-[11px] font-mono font-semibold text-emerald-200 hover:bg-emerald-400/28 transition cursor-pointer"
-            title="点击返回专注计时器"
-          >
-            <Timer className="w-3 h-3 animate-pulse" />
-            <span>{liveFocusClock}</span>
-          </button>
-        )}
-
+      {/* 右侧最小化与收起到托盘 */}
+      <div className="flex items-center gap-1">
         <button
           onClick={handleMinimize}
           title="最小化"

@@ -93,6 +93,7 @@ export interface SyncLocalProxiesResult {
 export interface AppSettings {
   hotkey_clipboard: string;
   hotkey_plain_paste: string;
+  hotkey_shelf_drawer: string;
   clipboard_max_items: number;
   mask_sensitive: boolean;
   proxy_url: string;
@@ -102,38 +103,15 @@ export interface AppSettings {
   gemini_model: string;
 }
 
-export interface AppUsageEntry {
-  app_name: string;
-  last_title: string;
-  duration_sec: number;
+export interface ShelfItem {
+  id: number;
+  file_path: string;
+  file_name: string;
+  is_dir: boolean;
+  file_size: number;
+  ext: string;
+  exists: boolean;
+  added_at: string;
 }
 
-export interface DailyTrendPoint {
-  date: string;
-  active_sec: number;
-  focus_sec: number;
-}
-
-export interface ScreenTimeDashboard {
-  selected_date: string;
-  total_active_sec: number;
-  total_focus_sec: number;
-  focus_sessions_count: number;
-  top_apps: AppUsageEntry[];
-  trend_7d: DailyTrendPoint[];
-  current_app: string;
-  is_idle: boolean;
-}
-
-export type FocusMode = "countdown" | "stopwatch";
-
-export interface FocusTimerState {
-  mode: FocusMode;
-  targetMinutes: number;
-  remainingSec: number;
-  elapsedSec: number;
-  running: boolean;
-  label: string;
-}
-
-export type ActiveTab = "clipboard" | "monitor" | "screentime" | "settings";
+export type ActiveTab = "clipboard" | "shelf" | "monitor" | "settings";

@@ -3,6 +3,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { PinImageView } from "./components/PinImageView";
+import { ShelfDrawerView } from "./components/ShelfDrawerView";
 import "./index.css";
 
 function getWindowLabel(): string {
@@ -15,6 +16,10 @@ function getWindowLabel(): string {
 
 function Root() {
   const label = getWindowLabel();
+
+  if (label === "shelf-drawer") {
+    return <ShelfDrawerView />;
+  }
 
   if (label.startsWith("pin-")) {
     const id = Number(label.split("-")[1]);

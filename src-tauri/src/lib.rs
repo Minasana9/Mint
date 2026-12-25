@@ -1,35 +1,36 @@
 mod db;
 mod proxy_sync;
-mod screen_time;
 mod subscription;
 mod win32;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{
+    AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    WindowEvent,
+};
 use tauri_plugin_autostart::ManagerExt as AutostartExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
 
 use crate::db::{
-    AppSettings, ClipboardItem, Database, ScreenTimeDashboard, SubscriptionInput, SubscriptionItem,
-    TagItem,
+    AppSettings, ClipboardItem, Database, ShelfItem, SubscriptionInput, SubscriptionItem, TagItem,
 };
 use crate::proxy_sync::{
     discover_local_proxy_files, import_selected_proxies_to_db, scan_local_proxies,
     DetectedConfigFile, ParsedProxyProfile, ScanLocalProxiesResult, SyncLocalProxiesResult,
 };
-use crate::screen_time::{spawn_screen_time_tracker, ScreenTimeRuntime};
 use crate::subscription::{collect_expiry_alerts, fetch_subscription_userinfo, ExpiryAlert};
+
+const DEFAULT_DRAG_ICON_PNG: &[u8] = include_bytes!("../icons/32x32.png");
 
 pub struct AppState {
     pub db: Arc<Database>,
-    pub screen_time: Arc<ScreenTimeRuntime>,
 }
 
 // ============================================================================
@@ -150,7 +151,7 @@ async fn paste_clipboard_item(
 }
 
 #[tauri::command]
-fn open_pin_window(app: AppHandle, state: State<'_, AppState>, item_id: i64) -> Result<(), String> {
+async fn open_pin_window(app: AppHandle, state: State<'_, AppState>, item_id: i64) -> Result<(), String> {
     let item = state
         .db
         .get_clipboard_item(item_id)?
@@ -193,9 +194,119 @@ fn open_pin_window(app: AppHandle, state: State<'_, AppState>, item_id: i64) -> 
 
 fn close_all_pin_windows(app: &AppHandle) {
     for (label, win) in app.webview_windows() {
-        if label != "main" {
+        if label.starts_with("pin-") {
             let _ = win.close();
         }
+    }
+}
+
+// ============================================================================
+// Tauri Commands — 文件暂存架（File Shelf）
+// ============================================================================
+#[tauri::command]
+fn list_shelf_items(state: State<'_, AppState>) -> Result<Vec<ShelfItem>, String> {
+    state.db.list_shelf_items()
+}
+
+#[tauri::command]
+fn add_shelf_files(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    paths: Vec<String>,
+) -> Result<Vec<ShelfItem>, String> {
+    let items = state.db.add_shelf_files(&paths)?;
+    let _ = app.emit("shelf-updated", true);
+    Ok(items)
+}
+
+#[tauri::command]
+fn remove_shelf_item(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+) -> Result<(), String> {
+    state.db.remove_shelf_item(id)?;
+    let _ = app.emit("shelf-updated", true);
+    Ok(())
+}
+
+#[tauri::command]
+fn clear_shelf_items(app: AppHandle, state: State<'_, AppState>) -> Result<usize, String> {
+    let count = state.db.clear_shelf_items()?;
+    let _ = app.emit("shelf-updated", true);
+    Ok(count)
+}
+
+#[tauri::command]
+fn copy_files_to_clipboard(paths: Vec<String>) -> Result<(), String> {
+    win32::write_files_to_clipboard(&paths)
+}
+
+#[tauri::command]
+fn start_file_drag(window: WebviewWindow, paths: Vec<String>) -> Result<(), String> {
+    let valid_paths: Vec<PathBuf> = paths
+        .into_iter()
+        .map(|s| PathBuf::from(s.trim()))
+        .filter(|p| p.exists())
+        .collect();
+    if valid_paths.is_empty() {
+        return Err("文件不存在，无法拖出".to_string());
+    }
+
+    let preview = if valid_paths.len() == 1 && win32::is_image_extension(&valid_paths[0]) {
+        drag::Image::File(valid_paths[0].clone())
+    } else {
+        drag::Image::Raw(DEFAULT_DRAG_ICON_PNG.to_vec())
+    };
+
+    let win_clone = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let item = drag::DragItem::Files(valid_paths);
+            let options = drag::Options {
+                skip_animatation_on_cancel_or_failure: true,
+                mode: drag::DragMode::Copy,
+            };
+            let _ = drag::start_drag(&win_clone, item, preview, |_, _| {}, options);
+        })
+        .map_err(|e| format!("启动原生文件拖出失败: {e}"))
+}
+
+#[tauri::command]
+async fn open_shelf_drawer(app: AppHandle) -> Result<(), String> {
+    if let Some(existing) = app.get_webview_window("shelf-drawer") {
+        let _ = existing.unminimize();
+        let _ = existing.show();
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+
+    let url = WebviewUrl::App("index.html".into());
+    let drawer = WebviewWindowBuilder::new(&app, "shelf-drawer", url)
+        .title("MintLilac 文件暂存抽屉")
+        .inner_size(320.0, 440.0)
+        .min_inner_size(280.0, 300.0)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(true)
+        .position(48.0, 120.0)
+        .build()
+        .map_err(|e| format!("打开悬浮文件抽屉失败: {e}"))?;
+
+    #[cfg(target_os = "windows")]
+    {
+        let _ = window_vibrancy::apply_acrylic(&drawer, Some((15, 17, 23, 220)));
+    }
+    Ok(())
+}
+
+async fn toggle_shelf_drawer(app: AppHandle) {
+    if let Some(existing) = app.get_webview_window("shelf-drawer") {
+        let _ = existing.close();
+    } else {
+        let _ = open_shelf_drawer(app).await;
     }
 }
 
@@ -223,7 +334,7 @@ fn toggle_item_tag(state: State<'_, AppState>, item_id: i64, tag_id: i64) -> Res
 }
 
 // ============================================================================
-// Tauri Commands — VPN 与订阅监控
+// Tauri Commands — 代理监控
 // ============================================================================
 #[tauri::command]
 fn list_subscriptions(state: State<'_, AppState>) -> Result<Vec<SubscriptionItem>, String> {
@@ -312,73 +423,6 @@ fn import_selected_proxies(
 #[tauri::command]
 fn set_proxy_config_path(state: State<'_, AppState>, path: String) -> Result<(), String> {
     state.db.set_setting_value("proxy_config_path", &path)
-}
-
-// ============================================================================
-// Tauri Commands — 屏幕时间与专注雷达
-// ============================================================================
-#[tauri::command]
-fn get_screen_time_dashboard(
-    state: State<'_, AppState>,
-    date: Option<String>,
-) -> Result<ScreenTimeDashboard, String> {
-    let (current_app, is_idle) = state.screen_time.snapshot();
-    state
-        .db
-        .get_screen_time_dashboard(date.as_deref(), current_app, is_idle)
-}
-
-#[tauri::command]
-fn record_focus_session(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    duration_sec: i64,
-    mode: String,
-    label: String,
-) -> Result<(), String> {
-    state.db.record_focus_session(duration_sec, &mode, &label)?;
-    let _ = app.emit("screen-time-updated", true);
-    Ok(())
-}
-
-#[tauri::command]
-fn clear_screen_time_for_date(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    date: String,
-) -> Result<(), String> {
-    state.db.clear_screen_time_for_date(&date)?;
-    let _ = app.emit("screen-time-updated", true);
-    Ok(())
-}
-
-#[tauri::command]
-fn set_tray_focus_status(app: AppHandle, text: Option<String>) -> Result<(), String> {
-    if let Some(tray) = app.tray_by_id("main-tray") {
-        let tooltip = match text.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            Some(status) => format!("MintLilac — {status}"),
-            None => "MintLilac — 效率与监控中心".to_string(),
-        };
-        let _ = tray.set_tooltip(Some(tooltip));
-    }
-    Ok(())
-}
-
-#[tauri::command]
-fn notify_focus_done(app: AppHandle, duration_sec: i64, label: String) -> Result<(), String> {
-    let mins = (duration_sec / 60).max(1);
-    let task_part = if label.trim().is_empty() {
-        String::new()
-    } else {
-        format!("「{}」", label.trim())
-    };
-    let _ = app
-        .notification()
-        .builder()
-        .title("MintLilac 专注完成 🎉")
-        .body(format!("{task_part}本次专注 {mins} 分钟，已自动计入今日专注时长。"))
-        .show();
-    Ok(())
 }
 
 #[tauri::command]
@@ -506,6 +550,30 @@ fn register_app_hotkeys(app: &AppHandle, settings: &AppSettings) -> Result<Strin
         }
     }
 
+    let drawer_sc = settings.hotkey_shelf_drawer.trim();
+    if !drawer_sc.is_empty()
+        && !drawer_sc.eq_ignore_ascii_case(clip_sc)
+        && !drawer_sc.eq_ignore_ascii_case(plain_sc)
+    {
+        match drawer_sc.parse::<Shortcut>() {
+            Ok(shortcut) => {
+                if let Err(e) = gs.on_shortcut(shortcut, |app_handle, _sc, event| {
+                    if event.state == ShortcutState::Pressed {
+                        let h = app_handle.clone();
+                        tauri::async_runtime::spawn(async move {
+                            toggle_shelf_drawer(h).await;
+                        });
+                    }
+                }) {
+                    messages.push(format!("悬浮抽屉快捷键 {drawer_sc} 注册失败: {e}"));
+                } else {
+                    messages.push(format!("悬浮抽屉 {drawer_sc}"));
+                }
+            }
+            Err(e) => messages.push(format!("无效快捷键 {drawer_sc}: {e}")),
+        }
+    }
+
     Ok(messages.join("；"))
 }
 
@@ -534,7 +602,7 @@ fn check_and_notify_expiries(app: &AppHandle, db: &Database, notify_system: bool
         let _ = app
             .notification()
             .builder()
-            .title("MintLilac 订阅到期提醒")
+            .title("MintLilac 代理到期提醒")
             .body(summary)
             .show();
     }
@@ -543,10 +611,8 @@ fn check_and_notify_expiries(app: &AppHandle, db: &Database, notify_system: bool
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let db = Arc::new(Database::open().expect("无法初始化 MintLilac SQLite 数据库"));
-    let screen_time = Arc::new(ScreenTimeRuntime::new());
 
     tauri::Builder::default()
-        // 单实例守护：重复双击 MintLilac.exe 时直接唤出已有窗口，绝不产生两个托盘图标
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main_window(app, None);
         }))
@@ -557,10 +623,7 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
         ))
-        .manage(AppState {
-            db: db.clone(),
-            screen_time: screen_time.clone(),
-        })
+        .manage(AppState { db: db.clone() })
         .setup(move |app| {
             let handle = app.handle().clone();
 
@@ -573,8 +636,9 @@ pub fn run() {
 
             let i_show = MenuItem::with_id(app, "show", "打开 MintLilac", true, None::<&str>)?;
             let i_clip = MenuItem::with_id(app, "clipboard", "超级剪贴板", true, None::<&str>)?;
+            let i_shelf = MenuItem::with_id(app, "shelf", "文件暂存架", true, None::<&str>)?;
+            let i_drawer = MenuItem::with_id(app, "shelf_drawer", "弹出悬浮文件抽屉", true, None::<&str>)?;
             let i_mon = MenuItem::with_id(app, "monitor", "代理监控", true, None::<&str>)?;
-            let i_st = MenuItem::with_id(app, "screentime", "屏幕时间雷达", true, None::<&str>)?;
             let i_set = MenuItem::with_id(app, "settings", "偏好设置", true, None::<&str>)?;
             let i_close_pins =
                 MenuItem::with_id(app, "close_pins", "关闭所有桌面贴图", true, None::<&str>)?;
@@ -582,18 +646,24 @@ pub fn run() {
             let i_quit = MenuItem::with_id(app, "quit", "退出 MintLilac", true, None::<&str>)?;
             let tray_menu = Menu::with_items(
                 app,
-                &[&i_show, &i_clip, &i_mon, &i_st, &i_set, &i_close_pins, &sep, &i_quit],
+                &[&i_show, &i_clip, &i_shelf, &i_drawer, &i_mon, &i_set, &i_close_pins, &sep, &i_quit],
             )?;
 
             let mut tray_builder = TrayIconBuilder::with_id("main-tray")
-                .tooltip("MintLilac — 效率与监控中心")
+                .tooltip("MintLilac — 效率与代理监控中心")
                 .menu(&tray_menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app_h, event| match event.id.as_ref() {
                     "show" => show_main_window(app_h, None),
                     "clipboard" => show_main_window(app_h, Some("clipboard")),
+                    "shelf" => show_main_window(app_h, Some("shelf")),
+                    "shelf_drawer" => {
+                        let app_clone = app_h.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let _ = open_shelf_drawer(app_clone).await;
+                        });
+                    }
                     "monitor" => show_main_window(app_h, Some("monitor")),
-                    "screentime" => show_main_window(app_h, Some("screentime")),
                     "settings" => show_main_window(app_h, Some("settings")),
                     "close_pins" => close_all_pin_windows(app_h),
                     "quit" => app_h.exit(0),
@@ -624,7 +694,6 @@ pub fn run() {
             win32::spawn_clipboard_listener(db.clone(), move |item_id, _is_new| {
                 let _ = emit_handle.emit("clipboard-updated", item_id);
             });
-            spawn_screen_time_tracker(db.clone(), screen_time.clone(), handle.clone());
 
             let bg_handle = handle.clone();
             let bg_db = db.clone();
@@ -657,6 +726,13 @@ pub fn run() {
             copy_clipboard_item,
             paste_clipboard_item,
             open_pin_window,
+            list_shelf_items,
+            add_shelf_files,
+            remove_shelf_item,
+            clear_shelf_items,
+            copy_files_to_clipboard,
+            start_file_drag,
+            open_shelf_drawer,
             list_tags,
             create_tag,
             delete_tag,
@@ -672,11 +748,6 @@ pub fn run() {
             scan_local_proxies_cmd,
             import_selected_proxies,
             set_proxy_config_path,
-            get_screen_time_dashboard,
-            record_focus_session,
-            clear_screen_time_for_date,
-            set_tray_focus_status,
-            notify_focus_done,
             reveal_in_explorer,
             get_settings,
             get_db_path,

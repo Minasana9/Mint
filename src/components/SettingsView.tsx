@@ -10,6 +10,7 @@ interface SettingsViewProps {
 }
 
 const HOTKEY_PRESETS = ["Alt+V", "Ctrl+Shift+V", "Alt+Q"];
+const DRAWER_HOTKEY_PRESETS = ["Alt+D", "Alt+F", "Ctrl+Shift+D"];
 
 export function SettingsView({
   settings,
@@ -97,6 +98,30 @@ export function SettingsView({
               placeholder="Alt+Shift+V"
               className="w-full px-3 py-2 rounded-xl bg-white/[0.05] border border-white/10 text-xs text-slate-100 focus:outline-none focus:border-emerald-300/50"
             />
+          </div>
+
+          <div className="col-span-2">
+            <label className="block text-xs text-slate-300 mb-1">
+              一键呼出 / 关闭悬浮文件抽屉快捷键
+            </label>
+            <input
+              value={form.hotkey_shelf_drawer}
+              onChange={(e) => setForm({ ...form, hotkey_shelf_drawer: e.target.value })}
+              placeholder="Alt+D"
+              className="w-full px-3 py-2 rounded-xl bg-white/[0.05] border border-white/10 text-xs text-slate-100 focus:outline-none focus:border-emerald-300/50"
+            />
+            <div className="flex items-center gap-1.5 mt-1.5">
+              {DRAWER_HOTKEY_PRESETS.map((sc) => (
+                <button
+                  key={sc}
+                  type="button"
+                  onClick={() => setForm({ ...form, hotkey_shelf_drawer: sc })}
+                  className="px-2 py-0.5 rounded-md text-[10px] bg-white/[0.05] hover:bg-white/10 text-slate-300 cursor-pointer"
+                >
+                  {sc}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </section>

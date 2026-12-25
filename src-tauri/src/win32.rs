@@ -100,16 +100,14 @@ mod imp {
         AttachThreadInput, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW,
         PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     };
-    use windows::Win32::System::SystemInformation::GetTickCount;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, GetLastInputInfo, MapVirtualKeyW, SendInput, INPUT, INPUT_0,
-        INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, LASTINPUTINFO, MAP_VIRTUAL_KEY_TYPE,
-        VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT, VK_V,
+        GetAsyncKeyState, MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
+        KEYEVENTF_KEYUP, MAP_VIRTUAL_KEY_TYPE, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT, VK_V,
     };
     use windows::Win32::UI::Shell::{DragQueryFileW, DROPFILES, HDROP};
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClassNameW, GetForegroundWindow,
-        GetMessageW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, RegisterClassW,
+        GetMessageW, GetWindowThreadProcessId, IsIconic, IsWindow, RegisterClassW,
         SetForegroundWindow, ShowWindow, TranslateMessage, HWND_MESSAGE, MSG, SW_RESTORE,
         WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLIPBOARDUPDATE, WNDCLASSW,
     };
@@ -173,66 +171,6 @@ mod imp {
             return false;
         }
         true
-    }
-
-    pub fn get_idle_seconds() -> u64 {
-        unsafe {
-            let mut lii = LASTINPUTINFO {
-                cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
-                dwTime: 0,
-            };
-            if !GetLastInputInfo(&mut lii).as_bool() {
-                return 0;
-            }
-            let now = GetTickCount();
-            let elapsed_ms = now.wrapping_sub(lii.dwTime);
-            (elapsed_ms / 1000) as u64
-        }
-    }
-
-    pub fn get_window_title(hwnd: isize) -> String {
-        if hwnd == 0 {
-            return String::new();
-        }
-        unsafe {
-            let mut buf = [0u16; 512];
-            let len = GetWindowTextW(HWND(hwnd as *mut _), &mut buf);
-            if len <= 0 {
-                return String::new();
-            }
-            String::from_utf16_lossy(&buf[..len as usize]).trim().to_string()
-        }
-    }
-
-    pub fn get_active_window_info() -> Option<(String, String)> {
-        let hwnd = get_foreground_hwnd();
-        if hwnd == 0 {
-            return None;
-        }
-        let cls = get_window_class_name(hwnd);
-        if matches!(
-            cls.as_str(),
-            "Shell_TrayWnd"
-                | "Shell_SecondaryTrayWnd"
-                | "NotifyIconOverflowWindow"
-                | "TopLevelWindowForOverflowXamlIsland"
-                | "Progman"
-                | "WorkerW"
-                | "Windows.UI.Core.CoreWindow"
-        ) {
-            return None;
-        }
-        let app_name = get_foreground_app_name();
-        if app_name.is_empty()
-            || matches!(
-                app_name.to_ascii_lowercase().as_str(),
-                "lockapp" | "searchhost" | "startmenuexperiencehost" | "shellexperiencehost" | "idle"
-            )
-        {
-            return None;
-        }
-        let title = get_window_title(hwnd);
-        Some((app_name, title))
     }
 
     pub fn get_foreground_app_name() -> String {
@@ -449,6 +387,67 @@ mod imp {
             }
         }
         out
+    }
+
+    pub fn write_files_to_clipboard(paths: &[String]) -> Result<(), String> {
+        let valid: Vec<&str> = paths
+            .iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty() && Path::new(s).exists())
+            .collect();
+        if valid.is_empty() {
+            return Err("没有可复制的有效文件".to_string());
+        }
+        suppress_capture_for(1100);
+        if !open_clipboard_retry() {
+            return Err("无法打开 Windows 剪贴板".to_string());
+        }
+
+        let res = (|| -> Result<(), String> {
+            unsafe {
+                EmptyClipboard().map_err(|e| format!("清空剪贴板失败: {e}"))?;
+            }
+            let df_size = std::mem::size_of::<DROPFILES>();
+            let mut wide_paths: Vec<u16> = Vec::new();
+            for p in &valid {
+                wide_paths.extend(std::ffi::OsStr::new(p).encode_wide());
+                wide_paths.push(0);
+            }
+            wide_paths.push(0);
+            let mut buf = vec![0u8; df_size + wide_paths.len() * 2];
+            let df = DROPFILES {
+                pFiles: df_size as u32,
+                pt: Default::default(),
+                fNC: false.into(),
+                fWide: true.into(),
+            };
+            unsafe {
+                copy_nonoverlapping(
+                    (&df as *const DROPFILES) as *const u8,
+                    buf.as_mut_ptr(),
+                    df_size,
+                );
+            }
+            let mut off = df_size;
+            for w in wide_paths {
+                buf[off..off + 2].copy_from_slice(&w.to_le_bytes());
+                off += 2;
+            }
+            let hmem = alloc_global(&buf)?;
+            unsafe {
+                SetClipboardData(CF_HDROP, HANDLE(hmem.0))
+                    .map_err(|e| format!("写入文件到剪贴板失败: {e}"))?;
+            }
+            let joined = valid.join("\n");
+            let htxt = alloc_global(&encode_utf16_nul(&joined))?;
+            let _ = unsafe { SetClipboardData(CF_UNICODETEXT, HANDLE(htxt.0)) };
+            Ok(())
+        })();
+
+        unsafe {
+            let _ = CloseClipboard();
+        }
+        res
     }
 
     pub fn write_item_to_clipboard(item: &ClipboardItem, plain_text_only: bool) -> Result<(), String> {
@@ -994,10 +993,9 @@ mod imp {
     pub fn get_foreground_hwnd() -> isize { 0 }
     pub fn get_window_pid(_hwnd: isize) -> u32 { 0 }
     pub fn is_valid_external_window(_hwnd: isize) -> bool { false }
-    pub fn get_idle_seconds() -> u64 { 0 }
-    pub fn get_active_window_info() -> Option<(String, String)> { None }
     pub fn focus_window(_hwnd: isize) -> bool { false }
     pub fn send_ctrl_v() {}
+    pub fn write_files_to_clipboard(_paths: &[String]) -> Result<(), String> { Ok(()) }
     pub fn write_item_to_clipboard(_item: &ClipboardItem, _plain_text_only: bool) -> Result<(), String> { Ok(()) }
     pub fn spawn_clipboard_listener<F>(_db: Arc<Database>, _on_captured: F)
     where
@@ -1006,8 +1004,8 @@ mod imp {
 }
 
 pub use imp::{
-    focus_window, get_active_window_info, get_foreground_hwnd, get_idle_seconds,
-    is_valid_external_window, send_ctrl_v, spawn_clipboard_listener, write_item_to_clipboard,
+    focus_window, get_foreground_hwnd, is_valid_external_window, send_ctrl_v,
+    spawn_clipboard_listener, write_files_to_clipboard, write_item_to_clipboard,
 };
 
 pub fn spawn_foreground_tracker() {

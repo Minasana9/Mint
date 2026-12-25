@@ -60,30 +60,21 @@ CREATE TABLE IF NOT EXISTS settings (
     updated_at TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS app_usage (
-    date TEXT NOT NULL,
-    app_name TEXT NOT NULL,
-    last_title TEXT NOT NULL DEFAULT '',
-    duration_sec INTEGER NOT NULL DEFAULT 0,
-    updated_at TEXT NOT NULL,
-    PRIMARY KEY (date, app_name)
-);
-
-CREATE TABLE IF NOT EXISTS focus_sessions (
+CREATE TABLE IF NOT EXISTS shelf_items (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    date TEXT NOT NULL,
-    duration_sec INTEGER NOT NULL,
-    mode TEXT NOT NULL DEFAULT 'pomodoro',
-    label TEXT NOT NULL DEFAULT '',
-    completed_at TEXT NOT NULL
+    file_path TEXT NOT NULL UNIQUE,
+    file_name TEXT NOT NULL,
+    is_dir INTEGER NOT NULL DEFAULT 0,
+    file_size INTEGER NOT NULL DEFAULT 0,
+    ext TEXT NOT NULL DEFAULT '',
+    added_at TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_subscriptions_expire ON subscriptions(expire_date);
 CREATE INDEX IF NOT EXISTS idx_clipboard_pinned_updated ON clipboard_items(is_pinned DESC, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_clipboard_type ON clipboard_items(content_type);
 CREATE INDEX IF NOT EXISTS idx_clipboard_item_tags_tag ON clipboard_item_tags(tag_id);
-CREATE INDEX IF NOT EXISTS idx_app_usage_date ON app_usage(date);
-CREATE INDEX IF NOT EXISTS idx_focus_sessions_date ON focus_sessions(date);
+CREATE INDEX IF NOT EXISTS idx_shelf_added_at ON shelf_items(added_at DESC);
 "#;
 
 pub fn utc_now_iso() -> String {
@@ -167,35 +158,22 @@ pub struct SubscriptionInput {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AppUsageEntry {
-    pub app_name: String,
-    pub last_title: String,
-    pub duration_sec: i64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DailyTrendPoint {
-    pub date: String,
-    pub active_sec: i64,
-    pub focus_sec: i64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ScreenTimeDashboard {
-    pub selected_date: String,
-    pub total_active_sec: i64,
-    pub total_focus_sec: i64,
-    pub focus_sessions_count: i64,
-    pub top_apps: Vec<AppUsageEntry>,
-    pub trend_7d: Vec<DailyTrendPoint>,
-    pub current_app: String,
-    pub is_idle: bool,
+pub struct ShelfItem {
+    pub id: i64,
+    pub file_path: String,
+    pub file_name: String,
+    pub is_dir: bool,
+    pub file_size: i64,
+    pub ext: String,
+    pub exists: bool,
+    pub added_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
     pub hotkey_clipboard: String,
     pub hotkey_plain_paste: String,
+    pub hotkey_shelf_drawer: String,
     pub clipboard_max_items: i64,
     pub mask_sensitive: bool,
     pub proxy_url: String,
@@ -210,6 +188,7 @@ impl Default for AppSettings {
         Self {
             hotkey_clipboard: "Alt+V".to_string(),
             hotkey_plain_paste: "Alt+Shift+V".to_string(),
+            hotkey_shelf_drawer: "Alt+D".to_string(),
             clipboard_max_items: 500,
             mask_sensitive: true,
             proxy_url: String::new(),
@@ -247,6 +226,7 @@ impl Database {
         let defaults = [
             ("hotkey_clipboard", "Alt+V"),
             ("hotkey_plain_paste", "Alt+Shift+V"),
+            ("hotkey_shelf_drawer", "Alt+D"),
             ("clipboard_max_items", "500"),
             ("mask_sensitive", "true"),
             ("proxy_url", ""),
@@ -317,6 +297,11 @@ impl Database {
                 .cloned()
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or(def.hotkey_plain_paste),
+            hotkey_shelf_drawer: map
+                .get("hotkey_shelf_drawer")
+                .cloned()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(def.hotkey_shelf_drawer),
             clipboard_max_items: map
                 .get("clipboard_max_items")
                 .and_then(|v| v.parse::<i64>().ok())
@@ -346,6 +331,7 @@ impl Database {
         let pairs = [
             ("hotkey_clipboard", s.hotkey_clipboard.trim().to_string()),
             ("hotkey_plain_paste", s.hotkey_plain_paste.trim().to_string()),
+            ("hotkey_shelf_drawer", s.hotkey_shelf_drawer.trim().to_string()),
             ("clipboard_max_items", s.clipboard_max_items.max(50).to_string()),
             ("mask_sensitive", s.mask_sensitive.to_string()),
             ("proxy_url", s.proxy_url.trim().to_string()),
@@ -1051,149 +1037,99 @@ impl Database {
     }
 
     // ------------------------------------------------------------------
-    // Screen Time & Focus Radar
+    // File Shelf (文件暂存架)
     // ------------------------------------------------------------------
-    pub fn record_app_usage(
-        &self,
-        date: &str,
-        app_name: &str,
-        last_title: &str,
-        delta_sec: i64,
-    ) -> Result<(), String> {
-        if delta_sec <= 0 || app_name.trim().is_empty() {
-            return Ok(());
-        }
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        let now = utc_now_iso();
-        conn.execute(
-            "INSERT INTO app_usage (date, app_name, last_title, duration_sec, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT(date, app_name) DO UPDATE SET
-                 duration_sec = duration_sec + excluded.duration_sec,
-                 last_title = CASE WHEN excluded.last_title != '' THEN excluded.last_title ELSE app_usage.last_title END,
-                 updated_at = excluded.updated_at",
-            params![date, app_name.trim(), last_title.trim(), delta_sec, now],
-        )
-        .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    pub fn record_focus_session(
-        &self,
-        duration_sec: i64,
-        mode: &str,
-        label: &str,
-    ) -> Result<(), String> {
-        if duration_sec <= 0 {
-            return Ok(());
-        }
-        let date = Local::now().format("%Y-%m-%d").to_string();
+    pub fn add_shelf_files(&self, paths: &[String]) -> Result<Vec<ShelfItem>, String> {
         let now = utc_now_iso();
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        conn.execute(
-            "INSERT INTO focus_sessions (date, duration_sec, mode, label, completed_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![date, duration_sec, mode, label.trim(), now],
-        )
-        .map_err(|e| e.to_string())?;
-        Ok(())
+        for raw in paths {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let p = Path::new(trimmed);
+            if !p.exists() {
+                continue;
+            }
+            let meta = fs::metadata(p).ok();
+            let is_dir = meta.as_ref().map(|m| m.is_dir()).unwrap_or(false);
+            let file_size = if is_dir {
+                0
+            } else {
+                meta.as_ref().map(|m| m.len() as i64).unwrap_or(0)
+            };
+            let file_name = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| trimmed.to_string());
+            let ext = if is_dir {
+                String::new()
+            } else {
+                p.extension()
+                    .and_then(|e| e.to_str())
+                    .map(|s| s.to_ascii_lowercase())
+                    .unwrap_or_default()
+            };
+
+            conn.execute(
+                "INSERT INTO shelf_items (file_path, file_name, is_dir, file_size, ext, added_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(file_path) DO UPDATE SET
+                     file_name = excluded.file_name,
+                     is_dir = excluded.is_dir,
+                     file_size = excluded.file_size,
+                     ext = excluded.ext,
+                     added_at = excluded.added_at",
+                params![trimmed, file_name, is_dir as i64, file_size, ext, now],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        drop(conn);
+        self.list_shelf_items()
     }
 
-    pub fn get_screen_time_dashboard(
-        &self,
-        date_opt: Option<&str>,
-        current_app: String,
-        is_idle: bool,
-    ) -> Result<ScreenTimeDashboard, String> {
-        let today = Local::now().date_naive();
-        let selected_date = date_opt
-            .map(|s| s.trim())
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_string())
-            .unwrap_or_else(|| today.format("%Y-%m-%d").to_string());
-
+    pub fn list_shelf_items(&self) -> Result<Vec<ShelfItem>, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
-
-        // 1. 选中日期的应用耗时排行
         let mut stmt = conn
             .prepare(
-                "SELECT app_name, last_title, duration_sec
-                 FROM app_usage
-                 WHERE date = ?1
-                 ORDER BY duration_sec DESC, app_name ASC
-                 LIMIT 30",
+                "SELECT id, file_path, file_name, is_dir, file_size, ext, added_at
+                 FROM shelf_items
+                 ORDER BY added_at DESC, id DESC",
             )
             .map_err(|e| e.to_string())?;
-        let top_apps: Vec<AppUsageEntry> = stmt
-            .query_map(params![&selected_date], |r| {
-                Ok(AppUsageEntry {
-                    app_name: r.get(0)?,
-                    last_title: r.get(1)?,
-                    duration_sec: r.get(2)?,
+        let rows = stmt
+            .query_map([], |r| {
+                let file_path: String = r.get(1)?;
+                let exists = Path::new(&file_path).exists();
+                Ok(ShelfItem {
+                    id: r.get(0)?,
+                    file_path,
+                    file_name: r.get(2)?,
+                    is_dir: r.get::<_, i64>(3)? != 0,
+                    file_size: r.get(4)?,
+                    ext: r.get(5)?,
+                    exists,
+                    added_at: r.get(6)?,
                 })
             })
-            .map_err(|e| e.to_string())?
-            .collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())?;
-
-        let total_active_sec: i64 = conn
-            .query_row(
-                "SELECT COALESCE(SUM(duration_sec), 0) FROM app_usage WHERE date = ?1",
-                params![&selected_date],
-                |r| r.get(0),
-            )
-            .unwrap_or(0);
-
-        let (total_focus_sec, focus_sessions_count): (i64, i64) = conn
-            .query_row(
-                "SELECT COALESCE(SUM(duration_sec), 0), COUNT(*) FROM focus_sessions WHERE date = ?1",
-                params![&selected_date],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .unwrap_or((0, 0));
-
-        // 2. 近 7 天趋势（含今日，按时间升序）
-        let mut trend_7d = Vec::with_capacity(7);
-        for offset in (0..7).rev() {
-            let d = (today - Duration::days(offset)).format("%Y-%m-%d").to_string();
-            let active_sec: i64 = conn
-                .query_row(
-                    "SELECT COALESCE(SUM(duration_sec), 0) FROM app_usage WHERE date = ?1",
-                    params![&d],
-                    |r| r.get(0),
-                )
-                .unwrap_or(0);
-            let focus_sec: i64 = conn
-                .query_row(
-                    "SELECT COALESCE(SUM(duration_sec), 0) FROM focus_sessions WHERE date = ?1",
-                    params![&d],
-                    |r| r.get(0),
-                )
-                .unwrap_or(0);
-            trend_7d.push(DailyTrendPoint {
-                date: d,
-                active_sec,
-                focus_sec,
-            });
-        }
-
-        Ok(ScreenTimeDashboard {
-            selected_date,
-            total_active_sec,
-            total_focus_sec,
-            focus_sessions_count,
-            top_apps,
-            trend_7d,
-            current_app,
-            is_idle,
-        })
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
     }
 
-    pub fn clear_screen_time_for_date(&self, date: &str) -> Result<(), String> {
+    pub fn remove_shelf_item(&self, id: i64) -> Result<(), String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        conn.execute("DELETE FROM app_usage WHERE date = ?1", params![date])
+        conn.execute("DELETE FROM shelf_items WHERE id = ?1", params![id])
             .map_err(|e| e.to_string())?;
         Ok(())
+    }
+
+    pub fn clear_shelf_items(&self) -> Result<usize, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let removed = conn
+            .execute("DELETE FROM shelf_items", [])
+            .map_err(|e| e.to_string())?;
+        Ok(removed)
     }
 
     // ------------------------------------------------------------------
